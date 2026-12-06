@@ -128,7 +128,31 @@ test("seed: round 2 is open for voting — Max's own matchup locked, one pick to
   assert.deepEqual(view.matchups.map((m) => m.isMine), [true, false]);
   assert.ok(view.matchups.every((m) => m.a && m.b), "everyone submitted in round 2");
   assert.equal(view.bye?.track.title, "Starlight");
-  const json = JSON.stringify(view);
+  // The anonymity sweep, with the one pair-scoped exception (HTH-22): on the
+  // viewer's OWN matchup, `opponent` names their real opponent and nobody else,
+  // alongside `opponentSong` and `myLocked`. Those fields are taken out of that
+  // matchup alone; whatever is left must carry no identity at all.
+  const realSet = deriveRoundMatchups(
+    (await deps.repo.getLeague(LG))!,
+    (await deps.repo.getRound(R2))!,
+    await deps.repo.getSubmissionsForRound(R2),
+  );
+  const own = realSet.matchups.find((m) => m.a.userId === "u-me" || m.b.userId === "u-me")!;
+  const realOpponent = own.a.userId === "u-me" ? own.b.userId : own.a.userId;
+  const rest = structuredClone(view);
+  for (const m of rest.matchups) {
+    if (!m.isMine) {
+      for (const key of ["opponent", "opponentSong", "myLocked"] as const) assert.ok(!(key in m), `${key} only on the viewer's own matchup`);
+      continue;
+    }
+    assert.equal(m.opponent?.userId, realOpponent, "the viewer is told their real opponent");
+    delete m.opponent;
+    delete m.opponentSong;
+    delete m.myLocked;
+  }
+  assert.equal(rest.viewerBye, false);
+  delete rest.viewerBye;
+  const json = JSON.stringify(rest);
   assert.doesNotMatch(json, /u-(me|sarah|james|mia|jpop)/, "no submitter identity before the reveal");
   // Who still has to vote: everyone can vote in round 2 (two contests); J-Pop and Sarah have.
   const detail = await getLeagueDetail(deps, "u-me", LG);

@@ -490,6 +490,32 @@ export interface MatchupView {
   a: AnonSong | null;
   b: AnonSong | null;
   isMine: boolean;
+  // HTH-22 — only on the viewer's OWN matchup, and only while the round is in
+  // play (see `ViewerContext`). The one pair-scoped exception to anonymity:
+  // the opponent is named to the player they face, and to nobody else.
+  /** Who the viewer faces, and how far along they are. */
+  opponent?: OpponentView;
+  /** Has the viewer locked their own song in? */
+  myLocked?: boolean;
+  /** The opponent's song with its submitter note — only once both are locked,
+   *  or once submitting has closed; never when the opponent left. */
+  opponentSong?: OpponentSongView;
+}
+
+/** How far along the viewer's opponent is. `left`: departed — their song is
+ *  withdrawn and never sent before the reveal. */
+export type OpponentStatus = "none" | "submitted" | "locked" | "left";
+
+export interface OpponentView {
+  userId: string;
+  displayName: string;
+  status: OpponentStatus;
+}
+
+/** The opponent's song as the pair sees it: the anonymous song plus the
+ *  submitter's note, if they wrote one. */
+export interface OpponentSongView extends AnonSong {
+  comment?: string;
 }
 
 /** The round's matchups (sorted by matchup id) plus the bye player's
@@ -498,19 +524,95 @@ export interface MatchupView {
 export interface RoundMatchupsView {
   matchups: MatchupView[];
   bye: AnonSong | null;
+  /** HTH-22: true when the viewer has the bye this round (so no opponent and no
+   *  lock-in). Present only while the round is in play. */
+  viewerBye?: boolean;
+}
+
+/** Extra context that makes `matchupsView` pair-aware (HTH-22). Leave it out
+ *  for a settled round: that view is exactly as it always was. */
+export interface ViewerContext {
+  /** Is the round still taking songs? Then the opponent's song stays hidden
+   *  unless both are locked. Once submitting has closed it is shown. */
+  submitting: boolean;
+  /** Return only the viewer's own matchup, and no bye song? True while
+   *  submitting and while previewing (songs are not open to everyone until
+   *  voting opens). Separate from `submitting`: previewing is own-only but its
+   *  songs are final. */
+  ownOnly: boolean;
+  /** Display names by user id; needs at least the viewer's opponent. */
+  displayNames: ReadonlyMap<string, string>;
 }
 
 const songOf = (side: MatchupSide | undefined): AnonSong | null =>
   side?.submission ? anonymousSong(side.submission) : null;
 
+/** The user id of `viewerId`'s opponent in this round, if they have one. */
+export function opponentIdOf(set: RoundMatchupSet, viewerId: string): string | undefined {
+  const m = set.matchups.find((x) => inMatchup(x, viewerId));
+  if (!m) return undefined;
+  return m.a.userId === viewerId ? m.b.userId : m.a.userId;
+}
+
+/** The viewer's own matchup with the pair-scoped fields added. */
+function ownMatchupView(m: RoundMatchup, viewerId: string, ctx: ViewerContext): MatchupView {
+  const [me, them] = m.a.userId === viewerId ? [m.a, m.b] : [m.b, m.a];
+  const status: OpponentStatus = them.departed
+    ? "left"
+    : them.submission
+      ? them.submission.lockedAt
+        ? "locked"
+        : "submitted"
+      : "none";
+  const bothLocked = Boolean(me.submission?.lockedAt) && status === "locked";
+  // Both final: either both locked, or submitting has closed. Withdrawn songs
+  // (`left`) have no submission, so there is nothing to send either way.
+  const showTheirs = Boolean(them.submission) && (bothLocked || !ctx.submitting);
+  const mine = songOf(me);
+  const theirs = showTheirs ? songOf(them) : null;
+  const view: MatchupView = {
+    matchupId: m.matchupId,
+    a: m.a === me ? mine : theirs,
+    b: m.b === me ? mine : theirs,
+    isMine: true,
+    opponent: {
+      userId: them.userId,
+      displayName: ctx.displayNames.get(them.userId) ?? "",
+      status,
+    },
+    myLocked: Boolean(me.submission?.lockedAt),
+  };
+  if (showTheirs) {
+    const note = them.submission!.comment;
+    view.opponentSong = { ...anonymousSong(them.submission!), ...(note ? { comment: note } : {}) };
+  }
+  return view;
+}
+
 /** The anonymized view of a derived set for one viewer (any user id; someone
- *  who isn't in the round's schedule simply never matches `isMine`). */
-export function matchupsView(set: RoundMatchupSet, viewerId: string): RoundMatchupsView {
+ *  who isn't in the round's schedule simply never matches `isMine`).
+ *
+ *  With a `ViewerContext` (a round in play) the viewer's own matchup also names
+ *  their opponent (HTH-22); while submitting or previewing (`ownOnly`), no other
+ *  matchup and no bye song is returned at all. Every other matchup is exactly as without a context. */
+export function matchupsView(set: RoundMatchupSet, viewerId: string, ctx?: ViewerContext): RoundMatchupsView {
+  const sorted = [...set.matchups].sort((x, y) => compareMatchupIds(x.matchupId, y.matchupId));
+  if (!ctx) {
+    return {
+      matchups: sorted.map((m) => ({ matchupId: m.matchupId, a: songOf(m.a), b: songOf(m.b), isMine: inMatchup(m, viewerId) })),
+      bye: songOf(set.bye),
+    };
+  }
+  const own = sorted.filter((m) => inMatchup(m, viewerId));
+  const matchups = (ctx.ownOnly ? own : sorted).map((m) =>
+    inMatchup(m, viewerId)
+      ? ownMatchupView(m, viewerId, ctx)
+      : { matchupId: m.matchupId, a: songOf(m.a), b: songOf(m.b), isMine: false },
+  );
   return {
-    matchups: [...set.matchups]
-      .sort((x, y) => compareMatchupIds(x.matchupId, y.matchupId))
-      .map((m) => ({ matchupId: m.matchupId, a: songOf(m.a), b: songOf(m.b), isMine: inMatchup(m, viewerId) })),
-    bye: songOf(set.bye),
+    matchups,
+    bye: ctx.ownOnly ? null : songOf(set.bye),
+    viewerBye: set.bye?.userId === viewerId,
   };
 }
 

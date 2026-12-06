@@ -173,8 +173,15 @@ export function buildRoutes(deps: Deps): Route[] {
         return submissions.submitSong(deps, req.caller, req.params.roundId!, {
           track: body.track,
           comment: asOptString(body.comment),
+          lock: body.lock === true,
         });
       },
+    },
+    {
+      // Lock in the caller's already-submitted song (head-to-head, one-way).
+      method: "POST",
+      pattern: "/rounds/:roundId/submission/lock",
+      handler: (req) => submissions.lockSubmission(deps, req.caller, req.params.roundId!),
     },
     {
       method: "GET",

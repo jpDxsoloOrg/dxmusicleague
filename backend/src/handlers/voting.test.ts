@@ -29,7 +29,7 @@ import { MemoryRepository, MemoryUserDirectory } from "../data/memory.ts";
 import type { Deps } from "./leagues.ts";
 import { createLeague, joinLeague, leaveLeague, updateLeagueSettings } from "./leagues.ts";
 import { createRound, updateRound } from "./rounds.ts";
-import { listVotableSubmissions, submitSong } from "./submissions.ts";
+import { listVotableSubmissions, lockSubmission, submitSong } from "./submissions.ts";
 import { listMatchups } from "./matchups.ts";
 import { castBallot, getMyBallot, revealRound } from "./voting.ts";
 import { ApiError } from "../domain/errors.ts";
@@ -78,6 +78,10 @@ interface Setup {
   subs: Map<string, Submission>;
   /** The round's pairing, derived independently from the stored order + salt. */
   schedule: RoundMatchups;
+  /** The status the round was driven to. */
+  status: RoundStatus;
+  /** Every member's display name, as the user directory gives it. */
+  names: Map<string, string>;
 }
 
 /**
@@ -117,7 +121,9 @@ async function h2hRound(
   const league = (await repo.getLeague(LEAGUE))!;
   assert.equal(league.h2hParticipants?.length, members.length, "round 1 froze the season");
   const subs = new Map((await repo.getSubmissionsForRound(ROUND)).map((s) => [s.userId, s]));
-  return { deps, repo, league, subs, schedule: matchupsForRound(league.h2hParticipants!, ROUND, 1, league.h2hSalt) };
+  const names = new Map<string, string>();
+  for (const id of members) names.set(id, await deps.users.getDisplayName(id));
+  return { deps, repo, league, subs, status, names, schedule: matchupsForRound(league.h2hParticipants!, ROUND, 1, league.h2hSalt) };
 }
 
 /** Jump the round's status directly (reveal itself is HTH-07's business). */
@@ -136,26 +142,70 @@ const OWN_ANTI = /^You can't anti-vote your own submission\.$/;
 /** The anonymized song a submission should appear as. */
 const anon = (s: Submission | undefined) => (s ? { id: s.id, track: s.track } : null);
 
-/** The payload `viewer` should get, built from the independent derivation. */
-function expectedView({ schedule, subs }: Setup, viewer: string): RoundMatchupsView {
+/** The payload `viewer` should get, built from the independent derivation.
+ *  While the round is in play a member's own matchup also carries the
+ *  pair-scoped fields (HTH-22; nobody has locked in these setups, so the
+ *  opponent is `submitted` or `none`); pass `settled` once the round has been
+ *  moved to revealed/complete after the setup, when nothing is added. */
+function expectedView(
+  { schedule, subs, status, names, league }: Setup,
+  viewer: string,
+  settled = status === "revealed" || status === "complete",
+): RoundMatchupsView {
+  const pairScoped = !settled && league.memberIds.includes(viewer);
   return {
-    matchups: schedule.matchups.map((m) => ({
-      matchupId: m.matchupId,
-      a: anon(subs.get(m.a)),
-      b: anon(subs.get(m.b)),
-      isMine: m.a === viewer || m.b === viewer,
-    })),
+    matchups: schedule.matchups.map((m) => {
+      const base = {
+        matchupId: m.matchupId,
+        a: anon(subs.get(m.a)),
+        b: anon(subs.get(m.b)),
+        isMine: m.a === viewer || m.b === viewer,
+      };
+      if (!pairScoped || !base.isMine) return base;
+      const them = m.a === viewer ? m.b : m.a;
+      const theirs = subs.get(them);
+      return {
+        ...base,
+        opponent: { userId: them, displayName: names.get(them)!, status: theirs ? ("submitted" as const) : ("none" as const) },
+        myLocked: false,
+        ...(theirs ? { opponentSong: { ...anon(theirs)!, comment: NOTE } } : {}),
+      };
+    }),
     bye: schedule.bye ? anon(subs.get(schedule.bye)) : null,
+    ...(pairScoped ? { viewerBye: schedule.bye === viewer } : {}),
   };
 }
 
-/** Assert no submitter identity, no submitter note, no frozen order / salt. */
-function assertAnonymous(view: unknown, league: League): void {
-  const json = JSON.stringify(view);
+/** The anonymity sweep: no submitter identity, no submitter note, no frozen
+ *  order / salt anywhere in the payload — except exactly the pair-scoped
+ *  exception (HTH-22): on the viewer's OWN matchup, `opponent` (their real
+ *  opponent), `opponentSong` (its note is the opponent's) and `myLocked`.
+ *  Those are removed from the viewer's own matchup only, and what is left is
+ *  swept as before, so the same fields anywhere else still fail it. */
+function assertAnonymous(view: RoundMatchupsView, league: League, viewer?: string, opponent?: string): void {
+  const rest = structuredClone(view);
+  for (const m of rest.matchups) {
+    if (!m.isMine) continue;
+    if (m.opponent) {
+      assert.equal(m.opponent.userId, opponent, "the viewer's own matchup names their real opponent, nobody else");
+      assert.ok(viewer !== undefined && league.memberIds.includes(viewer), "only a member is told who their opponent is");
+    }
+    delete m.opponent;
+    delete m.opponentSong;
+    delete m.myLocked;
+  }
+  delete rest.viewerBye;
+  const json = JSON.stringify(rest);
   for (const id of league.memberIds) assert.ok(!json.includes(`"${id}"`), `payload leaks user id ${id}`);
   assert.ok(!json.includes(NOTE), "payload leaks a submitter note");
   assert.ok(!json.includes(league.h2hSalt!), "payload leaks the schedule salt");
   assert.ok(!/h2hParticipants|h2hSalt|userId|submitter/.test(json), "payload carries identity fields");
+}
+
+/** `viewer`'s opponent per the independent schedule (undefined for the bye). */
+function opponentOf({ schedule }: Setup, viewer: string): string | undefined {
+  const m = schedule.matchups.find((x) => x.a === viewer || x.b === viewer);
+  return m ? (m.a === viewer ? m.b : m.a) : undefined;
 }
 
 test("4 players, round 1, all submitted → 2 matchups, every song anonymized, the caller's matchup flagged isMine", async () => {
@@ -173,7 +223,7 @@ test("4 players, round 1, all submitted → 2 matchups, every song anonymized, t
     const songs = view.matchups.flatMap((m) => [m.a, m.b]);
     assert.deepEqual(songs.map((s) => s?.id).sort(), [...subs.values()].map((s) => s.id).sort());
     for (const s of songs) assert.deepEqual(Object.keys(s!).sort(), ["id", "track"]);
-    assertAnonymous(view, league);
+    assertAnonymous(view, league, caller, opponentOf(setup, caller));
 
     // Exactly one matchup is the caller's, and it holds the caller's own song.
     const mine = view.matchups.filter((m) => m.isMine);
@@ -200,7 +250,7 @@ test("5 players → 2 matchups + the bye player's exhibition song", async () => 
     assert.deepEqual(ids.sort(), [...subs.values()].map((s) => s.id).sort());
     // The bye player sits out: no matchup of theirs. Everyone else plays once.
     assert.equal(view.matchups.filter((m) => m.isMine).length, caller === schedule.bye ? 0 : 1);
-    assertAnonymous(view, league);
+    assertAnonymous(view, league, caller, opponentOf(setup, caller));
   }
 });
 
@@ -237,7 +287,8 @@ test("neither player submitted → the no-contest matchup is still listed during
 
   const view = await listMatchups(setup.deps, OWNER, ROUND);
   assert.equal(view.matchups.length, 2);
-  assert.deepEqual(view.matchups[0], { matchupId: `${ROUND}~M0`, a: null, b: null, isMine: x === OWNER || y === OWNER });
+  const { matchupId, a, b, isMine } = view.matchups[0]!;
+  assert.deepEqual({ matchupId, a, b, isMine }, { matchupId: `${ROUND}~M0`, a: null, b: null, isMine: x === OWNER || y === OWNER });
   assert.ok(view.matchups[1]!.a && view.matchups[1]!.b);
 });
 
@@ -272,11 +323,11 @@ test("a revealed round is history: a later leave/kick doesn't rewrite it, for sp
   for (const status of ["revealed", "complete"] as const) {
     await setStatus(repo, status);
     assert.deepEqual(await listMatchups(deps, SPECTATOR, ROUND), before, `${status}: a played contest stays a contest`);
-    assert.deepEqual(await listMatchups(deps, OWNER, ROUND), expectedView(setup, OWNER));
+    assert.deepEqual(await listMatchups(deps, OWNER, ROUND), expectedView(setup, OWNER, true));
     // The departed player now reads as a non-member, and still sees the round
     // as it was played: their song in place, their own matchup flagged.
     const theirs = await listMatchups(deps, leaver, ROUND);
-    assert.deepEqual(theirs, expectedView(setup, leaver));
+    assert.deepEqual(theirs, expectedView(setup, leaver, true));
     assert.equal(theirs.matchups[pair]!.isMine, true);
     assert.deepEqual(theirs.matchups[pair]!.a, anon(subs.get(leaver)));
   }
@@ -331,13 +382,10 @@ test("standard-format round → 400; before voting a member gets 403 (no peeking
   await assert.rejects(listMatchups(std, OWNER, "pts~0001"), isStatus(400, /points/));
   await assert.rejects(listMatchups(std, SPECTATOR, "pts~0001"), isStatus(400));
 
-  // H2H: every pre-voting phase is closed, to members and the owner alike.
-  for (const status of ["submitting", "previewing"] as const) {
-    const { deps } = await h2hRound(FOUR, { status });
-    for (const caller of [OWNER, "u-ben"]) {
-      await assert.rejects(listMatchups(deps, caller, ROUND), isStatus(403, /voting opens/), `${status} / ${caller}`);
-    }
-  }
+  // H2H: submitting and previewing are open to members for their OWN matchup
+  // only (HTH-22 — tested below); a draft round stays closed.
+  // …and a non-member is still refused while submitting.
+  await assert.rejects(listMatchups((await h2hRound(FOUR, { status: "submitting" })).deps, SPECTATOR, ROUND), isStatus(403, /members/));
   const { deps, repo: h2hRepo } = await h2hRound(FOUR);
   await setStatus(h2hRepo, "draft"); // hand-edited back to draft: still closed
   await assert.rejects(listMatchups(deps, "u-ben", ROUND), isStatus(403));
@@ -353,12 +401,180 @@ test("spectators: 403 while voting (ballot internals are members-only); readable
   for (const status of ["revealed", "complete"] as const) {
     await setStatus(repo, status);
     const asSpectator = await listMatchups(deps, SPECTATOR, ROUND);
-    assert.deepEqual(asSpectator, expectedView(setup, SPECTATOR));
+    assert.deepEqual(asSpectator, expectedView(setup, SPECTATOR, true));
     assert.ok(asSpectator.matchups.every((m) => !m.isMine));
     assertAnonymous(asSpectator, league);
-    // Members keep reading it after the reveal too.
-    assert.deepEqual(await listMatchups(deps, "u-ben", ROUND), expectedView(setup, "u-ben"));
+    // Members keep reading it after the reveal too — as it always was.
+    assert.deepEqual(await listMatchups(deps, "u-ben", ROUND), expectedView(setup, "u-ben", true));
   }
+});
+
+// ---- HTH-22: your opponent, lock status, and their song — the pair only -----
+
+type MatchupsView = Awaited<ReturnType<typeof listMatchups>>;
+const ownOf = (view: MatchupsView) => view.matchups.find((m) => m.isMine);
+const lock = (s: Setup, who: string) => lockSubmission(s.deps, who, ROUND);
+const PAIR_FIELDS = ["opponent", "opponentSong", "myLocked"] as const;
+
+/** The pair a test plays with: the matchup that doesn't hold the owner, so
+ *  either player can leave, and a third player from the other matchup. */
+function pairOf(s: Setup): { x: string; y: string; third: string } {
+  const m = s.schedule.matchups.find((mm) => mm.a !== OWNER && mm.b !== OWNER)!;
+  return { x: m.a, y: m.b, third: OWNER };
+}
+
+test("submitting: a member gets only their own matchup, with their opponent and lock status; no one else's pair, no bye song", async () => {
+  const setup = await h2hRound(FOUR, { status: "submitting" });
+  const { deps, league, subs, names } = setup;
+  for (const caller of FOUR) {
+    const view = await listMatchups(deps, caller, ROUND);
+    const them = opponentOf(setup, caller)!;
+    assert.equal(view.matchups.length, 1, `${caller} sees one matchup`);
+    assert.equal(view.bye, null);
+    assert.equal(view.viewerBye, false);
+    const mine = ownOf(view)!;
+    assert.deepEqual(mine.opponent, { userId: them, displayName: names.get(them), status: "submitted" });
+    assert.equal(mine.myLocked, false);
+    assert.equal(mine.opponentSong, undefined, "neither locked: their song stays hidden");
+    // Their side is empty on the wire; only the caller's own song is in the pair.
+    const ids = [mine.a?.id, mine.b?.id].filter(Boolean);
+    assert.deepEqual(ids, [subs.get(caller)!.id]);
+    assertAnonymous(view, league, caller, them);
+    assert.ok(!JSON.stringify(view).includes("lockedAt"));
+  }
+});
+
+test("submitting: an opponent who hasn't submitted reads `none`; a non-member is still refused", async () => {
+  const probe = await h2hRound(FOUR, { status: "submitting" });
+  const { x, y } = pairOf(probe);
+  const setup = await h2hRound(FOUR, { status: "submitting", submitters: FOUR.filter((id) => id !== y) });
+  assert.equal(ownOf(await listMatchups(setup.deps, x, ROUND))!.opponent!.status, "none");
+  await assert.rejects(listMatchups(setup.deps, SPECTATOR, ROUND), isStatus(403, /members/));
+});
+
+test("neither locked, one locked, both locked: the opponent sees the lock, the song only once both lock", async () => {
+  const setup = await h2hRound(FOUR, { status: "submitting" });
+  const { deps, league, subs } = setup;
+  const { x, y, third } = pairOf(setup);
+  const thirdBefore = await listMatchups(deps, third, ROUND);
+
+  // x locks; y is still open.
+  await lock(setup, x);
+  const xView = ownOf(await listMatchups(deps, x, ROUND))!;
+  const yView = ownOf(await listMatchups(deps, y, ROUND))!;
+  assert.deepEqual([xView.myLocked, xView.opponent!.status, xView.opponentSong], [true, "submitted", undefined]);
+  assert.deepEqual([yView.myLocked, yView.opponent!.status, yView.opponentSong], [false, "locked", undefined]);
+  assert.deepEqual(await listMatchups(deps, third, ROUND), thirdBefore, "a third player sees nothing new");
+
+  // y locks too: each gets the other's song with its note.
+  await lock(setup, y);
+  for (const [me, them] of [[x, y], [y, x]] as const) {
+    const view = await listMatchups(deps, me, ROUND);
+    const mine = ownOf(view)!;
+    assert.deepEqual([mine.myLocked, mine.opponent!.status], [true, "locked"]);
+    assert.deepEqual(mine.opponentSong, { id: subs.get(them)!.id, track: subs.get(them)!.track, comment: NOTE });
+    assert.deepEqual([mine.a?.id, mine.b?.id].sort(), [subs.get(x)!.id, subs.get(y)!.id].sort());
+    assertAnonymous(view, league, me, them);
+  }
+  const thirdAfter = await listMatchups(deps, third, ROUND);
+  assert.deepEqual(thirdAfter, thirdBefore, "a third player still sees nothing new");
+  const json = JSON.stringify(thirdAfter);
+  for (const id of [x, y]) assert.ok(!json.includes(`"${id}"`) && !json.includes(subs.get(id)!.id), `third player isn't told about ${id}'s pair`);
+});
+
+test("submitting closes with partial or no locks: both songs go to the pair, and only the pair", async () => {
+  for (const locked of [[], ["x"]] as const) {
+    const setup = await h2hRound(FOUR, { status: "submitting" });
+    const { deps, league, subs } = setup;
+    const { x, y, third } = pairOf(setup);
+    if (locked.length) await lock(setup, x);
+    for (const next of ["previewing", "voting"] as const) await updateRound(deps, OWNER, LEAGUE, ROUND, { status: next });
+
+    for (const [me, them] of [[x, y], [y, x]] as const) {
+      const view = await listMatchups(deps, me, ROUND);
+      const mine = ownOf(view)!;
+      assert.deepEqual(mine.opponentSong, { id: subs.get(them)!.id, track: subs.get(them)!.track, comment: NOTE }, `${locked.length} locked`);
+      assert.equal(mine.opponent!.status, me === y && locked.length ? "locked" : "submitted");
+      assertAnonymous(view, league, me, them);
+    }
+    // Everyone else: the pair's fields appear on their own matchup only.
+    const thirdView = await listMatchups(deps, third, ROUND);
+    for (const m of thirdView.matchups.filter((mm) => !mm.isMine)) {
+      for (const key of PAIR_FIELDS) assert.ok(!(key in m), `${key} on a matchup that isn't the viewer's`);
+    }
+    assert.equal(ownOf(thirdView)!.opponent!.userId, opponentOf(setup, third));
+    assertAnonymous(thirdView, league, third, opponentOf(setup, third));
+  }
+});
+
+test("previewing: a member gets only their own matchup with the opponent's song; no bye song; a non-member gets 403", async () => {
+  const setup = await h2hRound(FIVE, { status: "previewing" });
+  const { deps, league, subs } = setup;
+  const { x, y, third } = pairOf(setup);
+
+  for (const [me, them] of [[x, y], [y, x]] as const) {
+    const view = await listMatchups(deps, me, ROUND);
+    const mine = ownOf(view)!;
+    assert.equal(view.matchups.length, 1, `${me} sees only their own matchup`);
+    assert.equal(view.bye, null, "no bye song before voting");
+    assert.deepEqual(mine.opponentSong, { id: subs.get(them)!.id, track: subs.get(them)!.track, comment: NOTE });
+    assert.equal(mine.opponent!.userId, them);
+    assert.equal(mine.myLocked, false);
+    assertAnonymous(view, league, me, them);
+  }
+
+  // A third player sees only their own matchup (or just the bye flag).
+  const thirdView = await listMatchups(deps, third, ROUND);
+  assert.ok(thirdView.matchups.length <= 1 && thirdView.matchups.every((m) => m.isMine));
+  assert.equal(thirdView.bye, null);
+  const json = JSON.stringify(thirdView);
+  for (const id of [x, y]) assert.ok(!json.includes(`"${id}"`) && !json.includes(subs.get(id)!.id), `third player isn't told about ${id}'s pair`);
+
+  // The bye player sees no matchup at all, and no bye song.
+  const byeId = setup.schedule.bye!;
+  const byeView = await listMatchups(deps, byeId, ROUND);
+  assert.deepEqual(byeView.matchups, []);
+  assert.equal(byeView.bye, null);
+  assert.equal(byeView.viewerBye, true);
+
+  await assert.rejects(listMatchups(deps, SPECTATOR, ROUND), isStatus(403, /members/));
+});
+
+test("an opponent who leaves while locked: status `left`, and their song is never sent before the reveal", async () => {
+  const setup = await h2hRound(FOUR, { status: "submitting" });
+  const { deps, subs } = setup;
+  const { x, y } = pairOf(setup);
+  await lock(setup, x);
+  await lock(setup, y);
+  assert.equal(ownOf(await listMatchups(deps, y, ROUND))!.opponentSong?.id, subs.get(x)!.id, "both locked: shown");
+
+  await leaveLeague(deps, x, LEAGUE, x); // leaving is allowed while locked
+  const mine = ownOf(await listMatchups(deps, y, ROUND))!;
+  assert.equal(mine.opponent!.status, "left");
+  assert.equal(mine.opponentSong, undefined);
+  assert.equal(mine.myLocked, true);
+  assert.ok(![mine.a?.id, mine.b?.id].includes(subs.get(x)!.id));
+  // …and not after submitting closes either.
+  for (const next of ["previewing", "voting"] as const) await updateRound(deps, OWNER, LEAGUE, ROUND, { status: next });
+  const later = JSON.stringify(await listMatchups(deps, y, ROUND));
+  assert.ok(!later.includes(subs.get(x)!.id) && !later.includes(subs.get(x)!.track.title), "the departed player's song stays out");
+  assert.equal(ownOf(await listMatchups(deps, y, ROUND))!.opponent!.status, "left");
+});
+
+test("bye: the bye player gets `viewerBye: true`, no opponent, no matchup; nobody else is told who has the bye", async () => {
+  const setup = await h2hRound(FIVE, { status: "submitting" });
+  const { deps, league, schedule } = setup;
+  const bye = schedule.bye!;
+  const view = await listMatchups(deps, bye, ROUND);
+  assert.deepEqual(view, { matchups: [], bye: null, viewerBye: true });
+  assertAnonymous(view, league, bye);
+  for (const caller of FIVE.filter((id) => id !== bye)) {
+    const other = await listMatchups(deps, caller, ROUND);
+    assert.equal(other.viewerBye, false);
+    assert.ok(!JSON.stringify(other).includes(`"${bye}"`), `${caller} isn't told who has the bye`);
+  }
+  // The bye player's own lock attempt is refused (nothing to lock against).
+  await assert.rejects(lock(setup, bye), isStatus(400, /bye/));
 });
 
 test("GET /rounds/:roundId/matchups through the real route table; no league payload echoes the frozen order", async () => {

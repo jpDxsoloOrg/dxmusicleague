@@ -152,6 +152,43 @@ Closing these would mean never naming head-to-head voters at all, in the panel
 or the feed (or at least coarsening or hiding ballot times); that is a product
 call for the lead, not made here.
 
+#### Lock-in: the pair-scoped exception (HTH-22)
+
+A head-to-head player may lock their song in (`lockedAt` on the Submission): it
+can't then be edited or withdrawn (409), and once both players of a matchup are
+locked, each sees the other's song early. This tells a player who their opponent
+is, which the rules above otherwise hide, so it is allowed for **exactly one pair
+and nobody else**:
+
+| Viewer | May learn from lock-in |
+|---|---|
+| The player themself | their own `lockedAt`. |
+| Their opponent | that the player is locked in, their name, and (both locked, or once submitting closes) their song. |
+| Any third player | **nothing.** No lock status, no pairing, no song. |
+| The bye player | nothing about anyone's lock. They have no opponent and can't lock (400). |
+
+Consequences, kept in the design on purpose:
+
+- **Accepted:** in a three-player league, knowing your opponent tells you the
+  third player has the bye, so you know who submitted the bye song. The help
+  copy says so. (Unlike the leaks above, this is chosen: it is what the feature
+  is for.)
+- **The activity feed gets no entry.** Locking leaves `submittedAt`, which the
+  feed reads, untouched, and writes nothing else. A "locked in" line next to
+  "submitted a song" would show a third player which two people are paired.
+- **The submissions panel and every other member-visible list say nothing about
+  locks**, and `lockedAt` appears only in a player's own submissions. The
+  opponent's view of it is part 2 (the viewer's own matchup in
+  `GET /rounds/:id/matchups`); the anonymity sweep then allows exactly that
+  field on that matchup and still fails on any other place a submitter id,
+  pairing or lock turns up.
+- **Leaving or being kicked while locked is still allowed** (HTH-14): the song
+  is withdrawn and the pair plays as a walkover. The opponent sees the walkover,
+  never the departed player's song.
+- **Enforced in the handlers** (`submitSong`, `lockSubmission`,
+  `removeSubmission`), not only the UI. Not yet atomic: a lock racing an edit
+  could slip an edit past the lock; a conditional put closes that later.
+
 ### Leave / kick mid-season
 
 Allowed at any point, as for standard leagues. The departed player's song is

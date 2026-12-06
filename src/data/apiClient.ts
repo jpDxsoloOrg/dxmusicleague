@@ -174,11 +174,14 @@ export class ApiClient implements DataClient {
   }
 
   // ---- Submissions ----
-  submitSong(roundId: string, track: Track, comment?: string): Promise<Submission> {
+  submitSong(roundId: string, track: Track, comment?: string, lock?: boolean): Promise<Submission> {
     return request<Submission>(`/rounds/${enc(roundId)}/submission`, {
       method: "POST",
-      body: JSON.stringify({ track, comment }),
+      body: JSON.stringify({ track, comment, ...(lock ? { lock: true } : {}) }),
     });
+  }
+  lockSubmission(roundId: string): Promise<Submission> {
+    return request<Submission>(`/rounds/${enc(roundId)}/submission/lock`, { method: "POST" });
   }
   getVotableSubmissions(roundId: string): Promise<VotableSubmission[]> {
     return request<VotableSubmission[]>(`/rounds/${enc(roundId)}/submissions`);

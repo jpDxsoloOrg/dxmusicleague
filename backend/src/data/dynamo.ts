@@ -588,6 +588,7 @@ export class DynamoRepository implements Repository {
           track: submission.track,
           comment: submission.comment,
           submittedAt: submission.submittedAt ?? new Date().toISOString(),
+          lockedAt: submission.lockedAt,
         },
       }),
     );
@@ -634,6 +635,7 @@ export class DynamoRepository implements Repository {
       track: it.track as Submission["track"],
       comment: it.comment as string | undefined,
       submittedAt: it.submittedAt as string | undefined,
+      lockedAt: it.lockedAt as string | undefined,
     };
   }
 

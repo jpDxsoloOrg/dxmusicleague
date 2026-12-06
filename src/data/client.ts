@@ -82,7 +82,11 @@ export interface DataClient {
   // ---- Submissions ----
   /** Submit a pick. Allowance 1 → replaces the existing pick; larger → adds
    *  one until the league's submissionsPerPlayer cap is reached. */
-  submitSong(roundId: string, track: Track, comment?: string): Promise<Submission>;
+  submitSong(roundId: string, track: Track, comment?: string, lock?: boolean): Promise<Submission>;
+  /** Head-to-head only: make the caller's submitted song final (one-way; the
+   *  song can then no longer be edited or removed — 409). 400 for a bye player
+   *  or when nothing is submitted yet. */
+  lockSubmission(roundId: string): Promise<Submission>;
   getVotableSubmissions(roundId: string): Promise<VotableSubmission[]>;
   /** The caller's own picks for a round (empty if none) — shown while awaiting others. */
   getMySubmissions(roundId: string): Promise<Submission[]>;

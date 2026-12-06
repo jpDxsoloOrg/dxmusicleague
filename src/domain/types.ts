@@ -112,6 +112,9 @@ export interface Submission {
   /** Normalized, provider-agnostic snapshot of the chosen track. */
   track: Track;
   comment?: string;
+  /** Head-to-head lock-in (HTH-22): when the player made this pick final.
+   *  Absent = not locked. Mirrors backend/src/domain/types.ts. */
+  lockedAt?: string;
 }
 
 export interface Vote {

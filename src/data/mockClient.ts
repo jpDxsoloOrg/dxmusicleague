@@ -36,6 +36,7 @@ import {
   joinLeague,
   kickMember,
   leaveLeague,
+  lockHeadToHeadSong,
   regenerateInvite,
   rejectPointsBallotOnHeadToHead,
   rejectSelfVotes,
@@ -150,8 +151,13 @@ export class MockClient implements DataClient {
     return league?.settings.submissionsPerPlayer || 1;
   }
 
-  async submitSong(roundId: string, track: Track, comment?: string): Promise<Submission> {
-    if (isHeadToHeadRound(roundId)) return submitHeadToHeadSong(roundId, track, comment);
+  async lockSubmission(roundId: string): Promise<Submission> {
+    if (!isHeadToHeadRound(roundId)) throw new Error("Locking in is only for head-to-head rounds.");
+    return lockHeadToHeadSong(roundId);
+  }
+  async submitSong(roundId: string, track: Track, comment?: string, lock?: boolean): Promise<Submission> {
+    if (isHeadToHeadRound(roundId)) return submitHeadToHeadSong(roundId, track, comment, lock);
+    if (lock === true) throw new Error("Locking in is only for head-to-head rounds.");
     const mine = this.mySubs.get(roundId) ?? [];
     const allowance = this.allowanceForRound(roundId);
     if (allowance > 1 && mine.length >= allowance) {
