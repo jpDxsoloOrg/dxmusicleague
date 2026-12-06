@@ -85,8 +85,11 @@ test("standard: only revealed rounds count, in round order", () => {
   assert.deepEqual(recap.songs.map((s) => s.submissionId), ["s2", "s1", "s3", "s4", "s5"]);
   assert.deepEqual(recap.songs.map((s) => s.roundNumber), [1, 1, 1, 2, 2]);
   assert.equal(recap.songs[0]!.roundTheme, "One");
-  assert.deepEqual(recap.awards, []);
-  assert.deepEqual(recap.league, { id: "lg-std", name: "Std", format: "standard", roundCount: 3 });
+  assert.deepEqual(recap.league, { id: "lg-std", name: "Std", format: "standard", roundCount: 3, downvotePoolSize: 0 });
+  assert.deepEqual(recap.rounds, [
+    { roundId: "r1", roundNumber: 1, theme: "One" },
+    { roundId: "r2", roundNumber: 2, theme: "Two" },
+  ]);
 });
 
 test("standard: a pinned tally wins over the ballots, with the results tie-break", () => {
@@ -98,6 +101,7 @@ test("standard: a pinned tally wins over the ballots, with the results tie-break
     [byId.s1!.points, byId.s1!.pointsFor, byId.s1!.pointsAgainst],
     [5, 7, 2],
   );
+  assert.deepEqual([byId.s2!.distinctVoters, byId.s1!.distinctVoters, byId.s3!.distinctVoters], [2, 3, 1]);
   assert.equal(byId.s3!.points, 5); // not the 30 its ballots would give
 });
 

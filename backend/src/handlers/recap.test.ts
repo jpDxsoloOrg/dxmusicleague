@@ -13,6 +13,7 @@ import type { RecapStandardSong, SeasonRecap } from "../domain/recap.ts";
 import { getRecap } from "./recap.ts";
 import { castBallot } from "./voting.ts";
 import { finalizeReveal } from "./results.ts";
+import { getLeagueDetail } from "./leagues.ts";
 import type { Deps } from "./leagues.ts";
 import { buildRoutes, matchRoute } from "../http/routes.ts";
 
@@ -127,4 +128,29 @@ test("a recap built from a real reveal agrees with the banked standings", async 
   assert.deepEqual(recap.commentStats.given.map((c) => c.userId).sort(), ["u-james", "u-sarah"]);
   // u-3 isn't a member: a departed player's song still ranked.
   assert.deepEqual(recap.members.map((m) => [m.id, m.departed]), [["u-sarah", false], ["u-james", false], ["u-3", true]]);
+});
+
+test("the recap's awards are filled in, and Champion agrees with the league board", async () => {
+  const d = await setup({ status: "voting" });
+  await castBallot(d, "u-james", ROUND, { allocations: { "sub-a": 5, "sub-c": 5 }, comments: { "sub-a": "Great pick!" } });
+  await castBallot(d, "u-sarah", ROUND, { allocations: { "sub-b": 5, "sub-c": 5 } });
+  await finalizeReveal(d, (await d.repo.getRound(ROUND))!);
+
+  const recap = await getRecap(d, "u-james", LEAGUE);
+  assert.ok(recap.awards.length > 0);
+  assert.equal(recap.awards[0]!.id, "champion");
+  assert.deepEqual(recap.awards.find((a) => a.id === "chatterbox")!.winners.map((w) => w.id), ["u-james"]);
+  assert.equal(recap.league.downvotePoolSize, 0);
+  assert.ok(!recap.awards.some((a) => a.id === "crowd-divider"), "anti-votes are off in this league");
+
+  // Champion is the top of the league page's own board (members only: u-3 left).
+  // The two members finish level on 5 points here, so they share it.
+  const board = (await getLeagueDetail(d, "u-james", LEAGUE)).standings;
+  assert.deepEqual(board.map((s) => s.points), [5, 5]);
+  assert.deepEqual(recap.awards[0]!.winners.map((w) => w.id).sort(), board.map((s) => s.user.id).sort());
+  const ranks = (rows: Array<[string, number]>) => rows.sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+  assert.deepEqual(
+    ranks(recap.members.filter((m) => m.standing).map((m): [string, number] => [m.id, m.standing!.rank])),
+    ranks(board.map((s): [string, number] => [s.user.id, s.rank])),
+  );
 });
