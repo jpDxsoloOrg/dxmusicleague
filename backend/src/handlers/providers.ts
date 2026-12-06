@@ -10,7 +10,8 @@
 
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { badRequest } from "../domain/errors.ts";
-import { inAnonymousOrder } from "../domain/matchups.ts";
+import { departedParticipants, inAnonymousOrder } from "../domain/matchups.ts";
+import { leagueFormat } from "../domain/types.ts";
 import type { League, Round, Submission } from "../domain/types.ts";
 
 interface ApiTrack {
@@ -157,6 +158,11 @@ async function spotifyWrite<T>(token: string, method: string, path: string, body
  * submission-id order (`inAnonymousOrder`, domain/matchups.ts) — the same as
  * the anonymous vote list — never in the order `submissions` arrives in:
  * that's repository order, which follows the submitter (BUG-01).
+ *
+ * Head-to-head: songs from departed players are left out (HTH-20), by the same
+ * rule as the anonymous vote list (`departedParticipants`, domain/matchups.ts) —
+ * a withdrawn song isn't on the ballot, so it isn't in the playlist. Standard
+ * leagues are never filtered. If that leaves no tracks, there's no playlist.
  */
 export async function createPlaylistForRound(
   league: League,
@@ -164,7 +170,9 @@ export async function createPlaylistForRound(
   submissions: Submission[],
 ): Promise<string | null> {
   if (league.musicProvider !== "spotify") return null;
+  const departed = leagueFormat(league) === "headToHead" ? departedParticipants(league, round) : new Set<string>();
   const trackIds = inAnonymousOrder(submissions)
+    .filter((s) => !departed.has(s.userId))
     .filter((s) => s.track.provider === "spotify" && s.track.providerTrackId)
     .map((s) => s.track.providerTrackId);
   if (trackIds.length === 0) return null;
