@@ -9,13 +9,15 @@
 // standings order can never drift from the API. See the "Head-to-head"
 // section at the bottom of this file.
 
-import type { League, LeagueFormat, LeagueSettings, LeagueVisibility, RoundProgression, Round, RoundStatus, Submission, User } from "../domain/types";
+import type { League, LeagueFormat, LeagueSettings, LeagueVisibility, RoundProgression, Round, RoundStatus, SeasonRecap, Submission, User } from "../domain/types";
 import { DEFAULT_LEAGUE_SETTINGS, H2H_FORCED_SETTINGS, applyFormatSettings, leagueFormat } from "../domain/types";
 import type { MusicProviderId, Track } from "../music";
 import { trackKey } from "../music";
 // The backend's isomorphic domain + the shared H2H seed fixture (one source
 // for the frontend mock and the in-memory backend — identical ids/data).
-import type { Ballot, MatchupTally, Submission as ServerSubmission } from "../../backend/src/domain/types.ts";
+import type { Ballot, MatchupTally, Round as ServerRound, Submission as ServerSubmission } from "../../backend/src/domain/types.ts";
+import { buildSeasonRecap } from "../../backend/src/domain/recap.ts";
+import type { RecapRoundInput } from "../../backend/src/domain/recap.ts";
 import { compareMatchupIds } from "../../backend/src/domain/schedule.ts";
 import {
   anonymousSong,
@@ -27,6 +29,7 @@ import {
   memberSongCount,
   membersWithSong,
   roundSettled,
+  votableMatchups,
   votingPanelNames,
   votingTurnout,
 } from "../../backend/src/domain/matchups.ts";
@@ -36,6 +39,7 @@ import {
   resolveMatchups,
   settleMatchups,
   tallyMatchups,
+  tallySongs,
   validateH2HBallot,
 } from "../../backend/src/domain/rules.ts";
 import type { SettledRound, SettledSide } from "../../backend/src/domain/rules.ts";
@@ -1620,4 +1624,249 @@ function resultsPayload(settled: SettledRound, ballots: Ballot[]): HeadToHeadRes
   const byeSong = song(settled.bye?.submission);
   const bye = settled.bye && byeSong ? { player: userView(settled.bye.userId), song: byeSong } : null;
   return { format: "headToHead", matchups, bye };
+}
+
+// ============================================================================
+// Season recap (REC-01)
+//
+// `getRecap` answers exactly what GET /leagues/:id/recap does: the same pure
+// aggregator (backend domain/recap.ts), the same 409 / 403 rules, over data
+// held the way the backend holds it. Two finished leagues exercise it:
+//   - "Spring Mixtape" (standard): round 1 carries the reveal's pinned
+//     `pointsTally`, round 2 doesn't (an older round, so it is re-tallied);
+//     Luna has left, but her songs ranked and scored.
+//   - "Faceoff Finals" (head-to-head): a 4-player season whose pairings and
+//     tallies come from the real schedule and tally rules; Mia left before
+//     round 3, so her song there is withdrawn (her pair a walkover).
+// Both are built from ballots at load, so nothing is hand-computed.
+// ============================================================================
+
+/** The standard recap league's rounds with what the recap reads from each
+ *  (including the pins, which the pages' `Round` doesn't carry). */
+const recapStandardRounds = new Map<string, RecapRoundInput[]>();
+
+function seedRecapStandardLeague(): void {
+  const leagueId = "lg-mixtape";
+  // Round songs by author: Sarah, James, Mia, Luna (since left), Max.
+  const authors = ["u-sarah", "u-james", "u-mia", "u-luna", "u-me"];
+  const picks: Array<Array<[string, string, string, string, number]>> = [
+    [
+      ["m6", "Levitating", "Dua Lipa", "Future Nostalgia", 203000],
+      ["m5", "Blinding Lights", "The Weeknd", "After Hours", 200000],
+      ["m7", "Good 4 U", "Olivia Rodrigo", "SOUR", 178000],
+      ["m10", "Heat Waves", "Glass Animals", "Dreamland", 238000],
+      ["m1", "Midnight City", "M83", "Hurry Up, We're Dreaming", 243000],
+    ],
+    [
+      ["m2", "Nightcall", "Kavinsky", "OutRun", 258000],
+      ["m3", "Resonance", "HOME", "Odyssey", 213000],
+      ["m8", "Digital Love", "Daft Punk", "Discovery", 301000],
+      ["m9", "Starlight", "Muse", "Black Holes and Revelations", 240000],
+      ["m5", "Blinding Lights", "The Weeknd", "After Hours", 200000],
+    ],
+  ];
+  const notes = [["Pure road-trip energy."], [undefined, "Windows down."]];
+  // voter -> { song index -> points }, one per round; each spends their 10 on others' songs.
+  const spend: Array<Record<string, Record<number, number>>> = [
+    {
+      "u-me": { 0: 5, 1: 3, 2: 2 },
+      "u-sarah": { 1: 4, 2: 4, 3: 2 },
+      "u-james": { 0: 5, 2: 3, 4: 2 },
+      "u-mia": { 0: 4, 3: 4, 4: 2 },
+      "u-luna": { 0: 3, 1: 3, 4: 4 },
+    },
+    {
+      "u-me": { 0: 5, 2: 5 },
+      "u-sarah": { 1: 5, 4: 5 },
+      "u-james": { 0: 5, 3: 5 },
+      "u-mia": { 1: 5, 4: 5 },
+      "u-luna": { 0: 5, 2: 5 },
+    },
+  ];
+  // voter -> { song index -> comment }
+  const says: Array<Record<string, Record<number, string>>> = [
+    {
+      "u-sarah": { 1: "Great driving song." },
+      "u-james": { 0: "Instant dancefloor filler." },
+      "u-mia": { 0: "Perfect road-trip energy." },
+      "u-me": { 2: "Underrated pick." },
+      "u-luna": { 4: "That synth line!" },
+    },
+    {
+      "u-sarah": { 4: "Night drive essential." },
+      "u-james": { 3: "Starlight lives rent-free." },
+      "u-me": { 0: "A classic." },
+    },
+  ];
+  const themes = ["Songs for a road trip", "Neon Nights"];
+
+  const board = new Map<string, number>();
+  const inputs: RecapRoundInput[] = themes.map((theme, r) => {
+    const roundId = `r-mx-${r + 1}`;
+    const songId = (i: number): string => `sub-mx${r + 1}-${i}`;
+    const submissions: ServerSubmission[] = authors.map((userId, i) => {
+      const [pid, title, artist, album, dur] = picks[r]![i]!;
+      const note = notes[r]![i];
+      return { id: songId(i), roundId, userId, track: mockTrack(pid, title, [artist], album, dur), ...(note ? { comment: note } : {}) };
+    });
+    const ballots: Ballot[] = Object.entries(spend[r]!).map(([voterId, points]) => ({
+      roundId,
+      voterId,
+      allocations: Object.fromEntries(Object.entries(points).map(([i, p]) => [songId(Number(i)), p])),
+      comments: Object.fromEntries(Object.entries(says[r]![voterId] ?? {}).map(([i, text]) => [songId(Number(i)), text])),
+      castAt: `2026-02-0${r + 1}T12:00:00.000Z`,
+    }));
+    const tally = tallySongs(submissions.map((s) => s.id), ballots);
+    // Round 1 pins what its reveal counted; round 2 is "older" and has no pin.
+    const round: ServerRound = {
+      id: roundId,
+      leagueId,
+      index: r + 1,
+      theme,
+      status: r === 0 ? "revealed" : "complete",
+      ...(r === 0 ? { pointsTally: tally } : {}),
+    };
+    for (const t of tally) {
+      const author = submissions.find((s) => s.id === t.submissionId)!.userId;
+      board.set(author, (board.get(author) ?? 0) + t.pointsFor - t.pointsAgainst);
+    }
+    return { round, submissions, ballots };
+  });
+  recapStandardRounds.set(leagueId, inputs);
+
+  const members = authors.filter((id) => id !== "u-luna");
+  leagues.push({
+    id: leagueId,
+    name: "Spring Mixtape",
+    ownerId: "u-me",
+    musicProvider: "mock",
+    format: "standard",
+    settings: DEFAULT_LEAGUE_SETTINGS,
+    memberIds: members,
+    inviteCode: "MIXTAPE-2",
+    visibility: "private",
+    roundCount: 2,
+    progression: "manual",
+  });
+  for (const { round } of inputs) {
+    const { pointsTally: _pin, ...pageRound } = round;
+    rounds.push(pageRound);
+  }
+  STANDINGS[leagueId] = members
+    .map((userId) => ({ userId, points: board.get(userId) ?? 0 }))
+    .sort((a, b) => b.points - a.points);
+}
+
+function seedRecapHeadToHeadLeague(): void {
+  const leagueId = "lg-finals";
+  const players = ["u-me", "u-sarah", "u-mia", "u-james"];
+  const order = ["u-sarah", "u-me", "u-mia", "u-james"]; // the frozen order
+  const salt = "0ddba11cafe0ffee5eed0facade5c0de";
+  const members = ["u-me", "u-sarah", "u-james"]; // Mia left before round 3
+  const themes = ["Walk-out songs", "Late-night drive", "Guilty pleasures"];
+  const pool: Array<[string, string, string, string, number]> = [
+    ["m1", "Midnight City", "M83", "Hurry Up, We're Dreaming", 243000],
+    ["m2", "Nightcall", "Kavinsky", "OutRun", 258000],
+    ["m3", "Resonance", "HOME", "Odyssey", 213000],
+    ["m5", "Blinding Lights", "The Weeknd", "After Hours", 200000],
+    ["m6", "Levitating", "Dua Lipa", "Future Nostalgia", 203000],
+    ["m7", "Good 4 U", "Olivia Rodrigo", "SOUR", 178000],
+    ["m8", "Digital Love", "Daft Punk", "Discovery", 301000],
+    ["m9", "Starlight", "Muse", "Black Holes and Revelations", 240000],
+    ["m10", "Heat Waves", "Glass Animals", "Dreamland", 238000],
+    ["m4", "Instant Crush", "Daft Punk", "Random Access Memories", 337000],
+    ["m11", "Take On Me", "a-ha", "Hunting High and Low", 225000],
+    ["m12", "Dreams", "Fleetwood Mac", "Rumours", 257000],
+  ];
+  const says = ["Instant dancefloor filler.", "Never gets old.", "Sneaky good pick.", "This one won me over."];
+
+  const league: League = {
+    id: leagueId,
+    name: "Faceoff Finals",
+    ownerId: "u-me",
+    musicProvider: "mock",
+    format: "headToHead",
+    settings: applyFormatSettings("headToHead", DEFAULT_LEAGUE_SETTINGS),
+    memberIds: members,
+    inviteCode: "FINALS-3",
+    visibility: "private",
+    roundCount: 3, // = scheduleLength(4)
+    progression: "manual",
+  };
+  const season = { format: league.format, memberIds: league.memberIds, h2hParticipants: order, h2hSalt: salt };
+  const rows = new Map<string, StandingTotals>(
+    players.map((userId) => [userId, { userId, points: 0, wins: 0, losses: 0, draws: 0 }]),
+  );
+
+  const subs: ServerSubmission[] = [];
+  const ballots: Ballot[] = [];
+  themes.forEach((theme, r) => {
+    const roundId = `r-fin-${r + 1}`;
+    const departed = r === 2 ? ["u-mia"] : [];
+    const roundSubs: ServerSubmission[] = players.map((userId, i) => {
+      const [pid, title, artist, album, dur] = pool[r * 4 + i]!;
+      return { id: `sub-fin${r + 1}-${i}`, roundId, userId, track: mockTrack(pid, title, [artist], album, dur), ...(i % 2 === 0 ? { comment: `Round ${r + 1}, pick ${i + 1}.` } : {}) };
+    });
+    const set = deriveRoundMatchups(season, { id: roundId, index: r + 1, status: "voting" }, roundSubs, { departed });
+    // Everyone who hadn't left votes: alternate sides so each round has both
+    // winners and losers, with a comment on the voter's first pick.
+    const roundBallots: Ballot[] = players
+      .filter((id) => !departed.includes(id))
+      .map((voterId, v) => {
+        const picks: Record<string, string> = {};
+        const comments: Record<string, string> = {};
+        votableMatchups(set, voterId).forEach((m, k) => {
+          const song = ((v + k + r) % 2 === 0 ? m.a.submission : m.b.submission)!;
+          picks[m.matchupId] = song.id;
+          if (k === 0) comments[song.id] = says[(v + r) % says.length]!;
+        });
+        return { roundId, voterId, allocations: {}, picks, comments, castAt: `2026-03-0${r + 1}T12:00:00.000Z` };
+      });
+    const tally = tallyMatchups(set, roundBallots);
+    for (const { userId, delta } of matchupRecords(resolveMatchups(set, tally).matchups)) {
+      const row = rows.get(userId)!;
+      row.wins += delta.wins ?? 0;
+      row.losses += delta.losses ?? 0;
+      row.draws += delta.draws ?? 0;
+    }
+    h2hPins.set(roundId, { departed, tally });
+    rounds.push({ id: roundId, leagueId, index: r + 1, theme, status: "revealed" });
+    subs.push(...roundSubs);
+    ballots.push(...roundBallots);
+  });
+
+  leagues.push(league);
+  h2hSeasons.set(leagueId, { participants: order, salt });
+  h2hSubmissions.push(...subs);
+  for (const b of ballots) h2hBallots.set(`${b.roundId}/${b.voterId}`, b);
+  for (const row of rows.values()) h2hStandingRows.set(`${leagueId}/${row.userId}`, row);
+}
+
+seedRecapStandardLeague();
+seedRecapHeadToHeadLeague();
+
+/** handlers/recap.ts `getRecap`: 403 for a non-member of a private league,
+ *  409 until the league is finished, else the recap. */
+export function getRecap(leagueId: string): SeasonRecap {
+  const league = leagues.find((lg) => lg.id === leagueId);
+  if (!league) throw new Error("That league doesn't exist.");
+  if (!league.memberIds.includes(currentUser.id) && league.visibility !== "public") {
+    throw new Error("Only league members can see this league's recap.");
+  }
+  const leagueRounds = rounds.filter((r) => r.leagueId === leagueId);
+  if (!isLeagueFinished(league, leagueRounds)) {
+    throw new Error("The season recap is ready once the final round has been revealed.");
+  }
+
+  const names = Object.fromEntries(Object.values(users).map((u) => [u.id, u.displayName]));
+  if (!isHeadToHead(league)) {
+    return buildSeasonRecap({ league, rounds: recapStandardRounds.get(leagueId) ?? [], names });
+  }
+  const season = h2hSeasons.get(leagueId);
+  const read = leagueRounds.map((page): RecapRoundInput => {
+    const pins = h2hPins.get(page.id);
+    const round: ServerRound = { ...page, ...(pins ? { h2hDeparted: pins.departed, h2hTally: pins.tally } : {}) };
+    return { round, submissions: roundSubmissions(page.id), ballots: roundBallots(page.id) };
+  });
+  return buildSeasonRecap({ league: { ...league, h2hParticipants: season?.participants, h2hSalt: season?.salt }, rounds: read, names });
 }

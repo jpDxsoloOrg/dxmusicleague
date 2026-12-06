@@ -154,6 +154,95 @@ export function applyFormatSettings(format: LeagueFormat, settings: LeagueSettin
   return format === "headToHead" ? { ...clamped, ...H2H_FORCED_SETTINGS } : clamped;
 }
 
+// ---- Season recap (REC-01) ----
+// What GET /leagues/:id/recap answers for a finished league. Mirrors
+// backend/src/domain/recap.ts (the mock builds its recap with that same
+// function, so the two can't drift). Names ride along with every id.
+
+export interface RecapUser {
+  id: string;
+  displayName: string;
+}
+
+/** A player in the season: everyone who submitted in a revealed round or left
+ *  a comment on one. `departed` = no longer a member of the league. */
+export interface RecapMember extends RecapUser {
+  departed: boolean;
+  /** Not stored anywhere yet; draw initials from the name (`Avatar`). */
+  avatarUrl?: string;
+}
+
+interface RecapSongBase {
+  roundId: string;
+  roundNumber: number;
+  roundTheme: string;
+  /** The anchor awards and comments point at. */
+  submissionId: string;
+  submitter: RecapUser;
+  track: Track;
+  /** The submitter's own note about their pick. Not a comment in the stats. */
+  submitterNote?: string;
+}
+
+/** A song of a standard (points) round; `points` is the net total. */
+export interface RecapStandardSong extends RecapSongBase {
+  points: number;
+  pointsFor: number;
+  pointsAgainst: number;
+  rank: number;
+}
+
+/** How a head-to-head song's matchup ended, for the song's own player.
+ *  `walkover` = won because the opponent had no song; `bye` = the exhibition. */
+export type RecapOutcome = "win" | "loss" | "draw" | "walkover" | "bye";
+
+/** A song of a head-to-head round. Votes are 0 outside a contest. */
+export interface RecapHeadToHeadSong extends RecapSongBase {
+  /** The other song in the matchup; absent for a walkover or the bye. */
+  opponentSubmissionId?: string;
+  votesFor: number;
+  votesAgainst: number;
+  outcome: RecapOutcome;
+}
+
+/** Tell them apart with `"outcome" in song` (head-to-head) / `"rank" in song`. */
+export type RecapSong = RecapStandardSong | RecapHeadToHeadSong;
+
+export interface RecapComment {
+  roundId: string;
+  submissionId: string;
+  voter: RecapUser;
+  songSubmitterId: string;
+  text: string;
+}
+
+export interface RecapCount {
+  userId: string;
+  count: number;
+}
+
+/** Filled in by REC-02. `refs` anchor an award to the songs / rounds it is
+ *  about, by `submissionId` / `roundId`. */
+export interface RecapAward {
+  id: string;
+  title: string;
+  description: string;
+  userId?: string;
+  refs: Array<{ submissionId?: string; roundId?: string }>;
+}
+
+export interface SeasonRecap {
+  league: { id: string; name: string; format: LeagueFormat; roundCount: number };
+  members: RecapMember[];
+  /** Every revealed song, in round order. */
+  songs: RecapSong[];
+  /** Every voter comment on a song (not submitter notes). */
+  comments: RecapComment[];
+  /** Counts per user, biggest first. `received` counts against the song's submitter. */
+  commentStats: { given: RecapCount[]; received: RecapCount[] };
+  awards: RecapAward[];
+}
+
 /** Has a head-to-head season been scheduled? The server freezes the season
  *  (player order, round count = everyone plays everyone once) when round 1
  *  opens, and no later round can exist before that. Seen from the client,
