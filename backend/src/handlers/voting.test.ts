@@ -382,14 +382,8 @@ test("standard-format round → 400; before voting a member gets 403 (no peeking
   await assert.rejects(listMatchups(std, OWNER, "pts~0001"), isStatus(400, /points/));
   await assert.rejects(listMatchups(std, SPECTATOR, "pts~0001"), isStatus(400));
 
-  // H2H: previewing is closed, to members and the owner alike (submitting is
-  // open to members for their OWN matchup only, HTH-22 — tested below).
-  {
-    const { deps } = await h2hRound(FOUR, { status: "previewing" });
-    for (const caller of [OWNER, "u-ben"]) {
-      await assert.rejects(listMatchups(deps, caller, ROUND), isStatus(403, /voting opens/), `previewing / ${caller}`);
-    }
-  }
+  // H2H: submitting and previewing are open to members for their OWN matchup
+  // only (HTH-22 — tested below); a draft round stays closed.
   // …and a non-member is still refused while submitting.
   await assert.rejects(listMatchups((await h2hRound(FOUR, { status: "submitting" })).deps, SPECTATOR, ROUND), isStatus(403, /members/));
   const { deps, repo: h2hRepo } = await h2hRound(FOUR);
@@ -511,6 +505,39 @@ test("submitting closes with partial or no locks: both songs go to the pair, and
     assert.equal(ownOf(thirdView)!.opponent!.userId, opponentOf(setup, third));
     assertAnonymous(thirdView, league, third, opponentOf(setup, third));
   }
+});
+
+test("previewing: a member gets only their own matchup with the opponent's song; no bye song; a non-member gets 403", async () => {
+  const setup = await h2hRound(FIVE, { status: "previewing" });
+  const { deps, league, subs } = setup;
+  const { x, y, third } = pairOf(setup);
+
+  for (const [me, them] of [[x, y], [y, x]] as const) {
+    const view = await listMatchups(deps, me, ROUND);
+    const mine = ownOf(view)!;
+    assert.equal(view.matchups.length, 1, `${me} sees only their own matchup`);
+    assert.equal(view.bye, null, "no bye song before voting");
+    assert.deepEqual(mine.opponentSong, { id: subs.get(them)!.id, track: subs.get(them)!.track, comment: NOTE });
+    assert.equal(mine.opponent!.userId, them);
+    assert.equal(mine.myLocked, false);
+    assertAnonymous(view, league, me, them);
+  }
+
+  // A third player sees only their own matchup (or just the bye flag).
+  const thirdView = await listMatchups(deps, third, ROUND);
+  assert.ok(thirdView.matchups.length <= 1 && thirdView.matchups.every((m) => m.isMine));
+  assert.equal(thirdView.bye, null);
+  const json = JSON.stringify(thirdView);
+  for (const id of [x, y]) assert.ok(!json.includes(`"${id}"`) && !json.includes(subs.get(id)!.id), `third player isn't told about ${id}'s pair`);
+
+  // The bye player sees no matchup at all, and no bye song.
+  const byeId = setup.schedule.bye!;
+  const byeView = await listMatchups(deps, byeId, ROUND);
+  assert.deepEqual(byeView.matchups, []);
+  assert.equal(byeView.bye, null);
+  assert.equal(byeView.viewerBye, true);
+
+  await assert.rejects(listMatchups(deps, SPECTATOR, ROUND), isStatus(403, /members/));
 });
 
 test("an opponent who leaves while locked: status `left`, and their song is never sent before the reveal", async () => {

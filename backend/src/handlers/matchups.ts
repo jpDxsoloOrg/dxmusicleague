@@ -14,8 +14,10 @@
 //
 // Who can read (mirrors the existing reads): before the reveal the matchups
 // are a members-only voting aid, exactly like the anonymous song list —
-// members see them from the moment voting opens, never earlier (no peeking
-// at who-faces-whom while songs are still being picked). Once the round is
+// members see all of them from the moment voting opens, never earlier (no
+// peeking at who-faces-whom while songs are still being picked). Earlier, while
+// submitting and previewing, a member gets only their OWN matchup (HTH-22).
+// Once the round is
 // revealed they're readable by any signed-in user, spectators included, like
 // GET results. The payload is anonymous in every phase; identities come with
 // the results (HTH-07).
@@ -79,9 +81,9 @@ export async function loadVotingTurnout(
 }
 
 /** GET /rounds/:roundId/matchups. 400 for a standard league's round (no
- *  matchups there), 403 before submitting opens / during previewing, or for a
- *  non-member before the reveal. While submitting a member gets only their own
- *  matchup (HTH-22). */
+ *  matchups there), 403 before submitting opens, or for a non-member before the
+ *  reveal. While submitting or previewing a member gets only their own matchup
+ *  (HTH-22). */
 export async function listMatchups(deps: Deps, caller: string, roundId: string): Promise<RoundMatchupsView> {
   const round = await deps.repo.getRound(roundId);
   if (!round) throw notFound("That round doesn't exist.");
@@ -95,9 +97,10 @@ export async function listMatchups(deps: Deps, caller: string, roundId: string):
     if (!league.memberIds.includes(caller)) {
       throw forbidden("Only league members can see the matchups before the round is revealed.");
     }
-    // HTH-22: while submitting, a member may read their OWN matchup (who they
-    // face, lock status, the opponent's song once both lock). Nothing else.
-    if (round.status !== "voting" && round.status !== "submitting") {
+    // HTH-22: while submitting or previewing, a member may read their OWN
+    // matchup (who they face, lock status, the opponent's song once both lock
+    // or submitting has closed). Nothing else.
+    if (round.status !== "voting" && round.status !== "submitting" && round.status !== "previewing") {
       throw forbidden("The matchups aren't out yet — they're revealed when voting opens.");
     }
   }
@@ -108,5 +111,9 @@ export async function listMatchups(deps: Deps, caller: string, roundId: string):
   const displayNames = new Map<string, string>();
   const opponentId = opponentIdOf(set, caller);
   if (opponentId) displayNames.set(opponentId, await deps.users.getDisplayName(opponentId));
-  return matchupsView(set, caller, { submitting: round.status === "submitting", displayNames });
+  return matchupsView(set, caller, {
+    submitting: round.status === "submitting",
+    ownOnly: round.status !== "voting",
+    displayNames,
+  });
 }

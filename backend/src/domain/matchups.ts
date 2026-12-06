@@ -532,9 +532,14 @@ export interface RoundMatchupsView {
 /** Extra context that makes `matchupsView` pair-aware (HTH-22). Leave it out
  *  for a settled round: that view is exactly as it always was. */
 export interface ViewerContext {
-  /** Is the round still taking songs? Then only the viewer's own matchup is
-   *  returned, and their opponent's song stays hidden unless both are locked. */
+  /** Is the round still taking songs? Then the opponent's song stays hidden
+   *  unless both are locked. Once submitting has closed it is shown. */
   submitting: boolean;
+  /** Return only the viewer's own matchup, and no bye song? True while
+   *  submitting and while previewing (songs are not open to everyone until
+   *  voting opens). Separate from `submitting`: previewing is own-only but its
+   *  songs are final. */
+  ownOnly: boolean;
   /** Display names by user id; needs at least the viewer's opponent. */
   displayNames: ReadonlyMap<string, string>;
 }
@@ -588,8 +593,8 @@ function ownMatchupView(m: RoundMatchup, viewerId: string, ctx: ViewerContext): 
  *  who isn't in the round's schedule simply never matches `isMine`).
  *
  *  With a `ViewerContext` (a round in play) the viewer's own matchup also names
- *  their opponent (HTH-22); while submitting, no other matchup and no bye song
- *  is returned at all. Every other matchup is exactly as without a context. */
+ *  their opponent (HTH-22); while submitting or previewing (`ownOnly`), no other
+ *  matchup and no bye song is returned at all. Every other matchup is exactly as without a context. */
 export function matchupsView(set: RoundMatchupSet, viewerId: string, ctx?: ViewerContext): RoundMatchupsView {
   const sorted = [...set.matchups].sort((x, y) => compareMatchupIds(x.matchupId, y.matchupId));
   if (!ctx) {
@@ -599,14 +604,14 @@ export function matchupsView(set: RoundMatchupSet, viewerId: string, ctx?: Viewe
     };
   }
   const own = sorted.filter((m) => inMatchup(m, viewerId));
-  const matchups = (ctx.submitting ? own : sorted).map((m) =>
+  const matchups = (ctx.ownOnly ? own : sorted).map((m) =>
     inMatchup(m, viewerId)
       ? ownMatchupView(m, viewerId, ctx)
       : { matchupId: m.matchupId, a: songOf(m.a), b: songOf(m.b), isMine: false },
   );
   return {
     matchups,
-    bye: ctx.submitting ? null : songOf(set.bye),
+    bye: ctx.ownOnly ? null : songOf(set.bye),
     viewerBye: set.bye?.userId === viewerId,
   };
 }

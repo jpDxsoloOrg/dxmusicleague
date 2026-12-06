@@ -1521,8 +1521,8 @@ export function getMatchups(roundId: string): RoundMatchups {
     if (!league.memberIds.includes(currentUser.id)) {
       throw new Error("Only league members can see the matchups before the round is revealed.");
     }
-    // HTH-22: while submitting a member reads their OWN matchup only.
-    if (round.status !== "voting" && round.status !== "submitting") {
+    // HTH-22: while submitting or previewing a member reads their OWN matchup only.
+    if (round.status !== "voting" && round.status !== "submitting" && round.status !== "previewing") {
       throw new Error("The matchups aren't out yet — they're revealed when voting opens.");
     }
   }
@@ -1531,7 +1531,11 @@ export function getMatchups(roundId: string): RoundMatchups {
   const displayNames = new Map<string, string>();
   const opponentId = opponentIdOf(set, currentUser.id);
   if (opponentId) displayNames.set(opponentId, userView(opponentId).displayName);
-  return matchupsView(set, currentUser.id, { submitting: round.status === "submitting", displayNames });
+  return matchupsView(set, currentUser.id, {
+    submitting: round.status === "submitting",
+    ownOnly: round.status !== "voting",
+    displayNames,
+  });
 }
 
 /** Keep only comments on real songs, trimmed and non-empty. */
