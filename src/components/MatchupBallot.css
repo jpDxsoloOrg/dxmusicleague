@@ -73,7 +73,7 @@
 /* half a card is narrow: a long unbroken title or artist wraps instead of
    running over the duration and the pick circle (or off a phone screen) */
 .mb-song .vote-info strong, .mb-song .vote-info span { overflow-wrap: anywhere; }
-/* the viewer's own song: tinted like the "Locked" chip, never picked */
+/* the viewer's own song: tinted like the "Your matchup" chip, never picked */
 .mb-song.mine { border-color: rgba(56, 189, 248, 0.35); }
 .mb-song.pickable {
   cursor: pointer;

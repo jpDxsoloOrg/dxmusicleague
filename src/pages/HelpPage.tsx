@@ -246,10 +246,26 @@ export function HelpPage() {
               rounds).
             </p>
             <p>
-              You don't find out who you're up against until the reveal. On the ballot
-              your own matchup is marked so you know which one it is, but the other
-              song in it stays anonymous, like every song.
+              You see who you're up against from the moment the round opens. Nobody
+              else's pairing is shown until the reveal, and on the ballot the songs
+              stay anonymous, like every song. Your own matchup is marked so you know
+              which one it is.
             </p>
+            <p>
+              One thing follows from that: in a 3-player league, knowing your opponent
+              tells you who has the bye, so you'll know who submitted that song. That's
+              part of the format.
+            </p>
+
+            <h3>Lock it in</h3>
+            <ul className="help-list">
+              <li>When you submit, you can tick <strong>Lock it in</strong> to make your song final. It's optional, and you'll be asked to confirm.</li>
+              <li>A locked song can't be changed or removed. Locking can't be undone.</li>
+              <li>You see your opponent's song once <strong>both of you</strong> have locked in. Until then, they only see that you've locked in, not what your song is.</li>
+              <li>If one or neither of you locks in, you both see each other's song when submitting closes.</li>
+              <li>If you leave the league while locked in, your song is withdrawn and your opponent wins by walkover. They never see it.</li>
+              <li>The player with the bye has no opponent, so there's nothing to lock in.</li>
+            </ul>
 
             <h3>Byes</h3>
             <p>
@@ -285,6 +301,7 @@ export function HelpPage() {
                 Miss the deadline and you lose your matchup by <Term>walkover</Term>:
                 your opponent takes the win without a vote, and you take the loss.
               </li>
+              <li>When submitting closes, your opponent sees that you didn't submit and that they win by walkover. If you left the league, they see that instead.</li>
               <li>If neither of you submits, it's a <Term>no contest</Term> — no result for either of you.</li>
               <li>A matchup that's missing a song takes no votes, so you won't be asked to pick in it.</li>
               <li>If the player with the bye doesn't submit, nothing changes — the bye isn't scored.</li>
@@ -689,7 +706,7 @@ export function HelpPage() {
               </details>
               <details>
                 <summary>Can I change my song or votes after submitting?</summary>
-                <p>Yes, as long as that phase is still open. You can swap your submission during Submitting and adjust your votes during Voting, right up until the phase closes.</p>
+                <p>Yes, as long as that phase is still open. You can swap your submission during Submitting (unless you've locked it in in a head-to-head league) and adjust your votes during Voting, right up until the phase closes.</p>
               </details>
               <details>
                 <summary>Will people know what I voted for?</summary>
@@ -701,7 +718,7 @@ export function HelpPage() {
               </details>
               <details>
                 <summary>Who am I up against in a head-to-head round?</summary>
-                <p>You find out at the reveal. While voting is open your matchup is marked as yours, but the other song is anonymous like every other. Over the season you'll face everyone in the league once.</p>
+                <p>You see your opponent from the moment the round opens, and nobody else's pairing until the reveal. While voting is open your matchup is marked as yours, but the songs stay anonymous like every other. Over the season you'll face everyone in the league once.</p>
               </details>
               <details>
                 <summary>What happens if a head-to-head matchup is tied?</summary>
@@ -709,7 +726,7 @@ export function HelpPage() {
               </details>
               <details>
                 <summary>What if I miss a head-to-head deadline?</summary>
-                <p>If you don't submit a song, you lose that round's matchup by walkover and your opponent gets the win (if your opponent didn't submit either, it's a no contest). If you have the bye that round, nothing happens — the bye isn't scored.</p>
+                <p>If you don't submit a song, you lose that round's matchup by walkover and your opponent gets the win and is told they win by walkover (if your opponent didn't submit either, it's a no contest). If you have the bye that round, nothing happens — the bye isn't scored.</p>
               </details>
               <details>
                 <summary>Why can't I join this head-to-head league?</summary>
