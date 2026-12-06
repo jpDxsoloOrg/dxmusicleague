@@ -2,7 +2,7 @@
 // (API Gateway + Lambda + DynamoDB) with the Cognito ID token as a bearer.
 // Selected when VITE_API_URL is set (AWS mode). Every method is a live endpoint.
 
-import type { League, Round, RoundStatus, Submission } from "../domain/types";
+import type { League, Round, RoundStatus, SeasonRecap, Submission } from "../domain/types";
 import type { Track } from "../music";
 import { auth } from "../auth/config";
 import { alreadyMemberLeagueId } from "../../backend/src/domain/errors.ts";
@@ -157,6 +157,9 @@ export class ApiClient implements DataClient {
   }
   rematchLeague(leagueId: string): Promise<League> {
     return request<League>(`/leagues/${enc(leagueId)}/rematch`, { method: "POST" });
+  }
+  getRecap(leagueId: string): Promise<SeasonRecap> {
+    return request<SeasonRecap>(`/leagues/${enc(leagueId)}/recap`);
   }
 
   // ---- Rounds (owner) ----

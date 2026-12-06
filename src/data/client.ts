@@ -14,7 +14,7 @@
 // with the ranked list, or `format: "headToHead"` with matchups + bye — so
 // pages branch on `results.format` (and on `leagueFormat(league)` elsewhere).
 
-import type { League, LeagueSettings, Round, RoundStatus, Submission } from "../domain/types";
+import type { League, LeagueSettings, Round, RoundStatus, SeasonRecap, Submission } from "../domain/types";
 import type { Track } from "../music";
 import type {
   BrowseLeagueSummary,
@@ -71,6 +71,10 @@ export interface DataClient {
   /** Owner-only, once a league has finished: create a fresh league with the
    *  same players + settings (standings reset). Returns the new league. */
   rematchLeague(leagueId: string): Promise<League>;
+  /** The season recap of a finished league (REC-01). Rejects until the final
+   *  round is revealed (409), and for a private league the caller isn't in
+   *  (403); any signed-in user may read a public league's. */
+  getRecap(leagueId: string): Promise<SeasonRecap>;
 
   // ---- Rounds (league owner) ----
   createRound(leagueId: string, input: CreateRoundInput): Promise<Round>;

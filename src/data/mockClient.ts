@@ -7,7 +7,7 @@
 // tally and W/L/D as the API, same error messages. Everything resolves
 // instantly.
 
-import type { League, Round, RoundStatus, Submission } from "../domain/types";
+import type { League, Round, RoundStatus, SeasonRecap, Submission } from "../domain/types";
 import type { Track } from "../music";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings } from "./client";
 import {
@@ -28,6 +28,7 @@ import {
   getMyLeagueSummaries,
   getOpenPublicLeagues,
   getPublicLeaguePreview,
+  getRecap,
   getRoundResults,
   getStandings,
   getVotableSubmissions,
@@ -107,6 +108,9 @@ export class MockClient implements DataClient {
   }
   async getStandings(leagueId: string): Promise<Standing[]> {
     return getStandings(leagueId);
+  }
+  async getRecap(leagueId: string): Promise<SeasonRecap> {
+    return getRecap(leagueId);
   }
 
   async createRound(leagueId: string, input: CreateRoundInput): Promise<Round> {
