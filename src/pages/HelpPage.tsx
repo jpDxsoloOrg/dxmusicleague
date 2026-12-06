@@ -246,10 +246,26 @@ export function HelpPage() {
               rounds).
             </p>
             <p>
-              You don't find out who you're up against until the reveal. On the ballot
-              your own matchup is marked so you know which one it is, but the other
-              song in it stays anonymous, like every song.
+              You see who you're up against from the moment the round opens. On the
+              ballot your own matchup is labelled with both your names, so you know
+              which one it is. Every other matchup stays anonymous until the reveal:
+              nobody sees who's paired with whom or who submitted which song.
             </p>
+            <p>
+              One thing follows from that: in a 3-player league, knowing your opponent
+              tells you who has the bye, so you'll know who submitted that song. That's
+              part of the format.
+            </p>
+
+            <h3>Lock it in</h3>
+            <ul className="help-list">
+              <li>When you submit, you can tick <strong>Lock it in</strong> to make your song final. It's optional, and you'll be asked to confirm.</li>
+              <li>A locked song can't be changed or removed. Locking can't be undone.</li>
+              <li>You see your opponent's song once <strong>both of you</strong> have locked in. Until then, they only see that you've locked in, not what your song is.</li>
+              <li>If one or neither of you locks in, you both see each other's song when submitting closes.</li>
+              <li>If you leave the league while locked in, your song is withdrawn and your opponent wins by walkover. They never see it.</li>
+              <li>The player with the bye has no opponent, so there's nothing to lock in.</li>
+            </ul>
 
             <h3>Byes</h3>
             <p>
@@ -263,8 +279,8 @@ export function HelpPage() {
 
             <h3>Voting: pick the winners</h3>
             <ul className="help-list">
-              <li>Each matchup puts two anonymous songs head to head — tap the one you want to win.</li>
-              <li>You pick in <strong>every matchup except your own</strong>. Yours is locked: the others decide it.</li>
+              <li>Every other matchup puts two anonymous songs head to head — tap the one you want to win.</li>
+              <li>You pick in <strong>every matchup except your own</strong>. You can't vote in your own matchup, which is labelled with both your names: the others decide it.</li>
               <li>You need a pick in every matchup you can vote in before you can submit; the counter shows how many are left.</li>
               <li>Comments work as in a points league, and you can change your picks until voting closes.</li>
             </ul>
@@ -285,6 +301,7 @@ export function HelpPage() {
                 Miss the deadline and you lose your matchup by <Term>walkover</Term>:
                 your opponent takes the win without a vote, and you take the loss.
               </li>
+              <li>When submitting closes, your opponent sees that you didn't submit and that they win by walkover. If you left the league, they see that instead.</li>
               <li>If neither of you submits, it's a <Term>no contest</Term> — no result for either of you.</li>
               <li>A matchup that's missing a song takes no votes, so you won't be asked to pick in it.</li>
               <li>If the player with the bye doesn't submit, nothing changes — the bye isn't scored.</li>
@@ -429,7 +446,7 @@ export function HelpPage() {
               <li>Search for a track by title or artist. Results appear as you type.</li>
               <li>Hit <strong>Select</strong> on the one you want — it moves into the “Your submission” panel, where you can hear a preview clip if one's available.</li>
               <li>Optionally add a <strong>comment</strong> explaining your pick. It stays hidden until the round is revealed.</li>
-              <li>Click <strong>Submit song</strong>. You'll get a confirmation, and your pick is locked in.</li>
+              <li>Click <strong>Submit song</strong>. You'll get a confirmation, and your pick is saved.</li>
             </ol>
             <Callout kind="tip" title="Changed your mind?">
               You can change your submission any time while the round is still in the
@@ -479,9 +496,9 @@ export function HelpPage() {
             <p>
               The button reads <strong>Pick your winners</strong>, and there's no
               points pool. The page shows the round's{" "}
-              <strong>matchups</strong>, two anonymous songs each — tap a song to pick
-              it as the winner, in every matchup except your own (it's locked: the
-              others decide it). A matchup missing a song has nothing to pick, and the
+              <strong>matchups</strong>. Every other matchup has two anonymous songs —
+              tap a song to pick it as the winner. You can't vote in your own matchup,
+              which is labelled with both your names: the others decide it. A matchup missing a song has nothing to pick, and the
               bye player's song shows as an <strong>exhibition</strong>. Once every
               matchup you can vote in has a pick, hit <strong>Submit picks</strong>.
               More in <a href="#head-to-head">Head-to-head, in detail</a>.
@@ -689,7 +706,7 @@ export function HelpPage() {
               </details>
               <details>
                 <summary>Can I change my song or votes after submitting?</summary>
-                <p>Yes, as long as that phase is still open. You can swap your submission during Submitting and adjust your votes during Voting, right up until the phase closes.</p>
+                <p>Yes, as long as that phase is still open. You can swap your submission during Submitting (unless you've locked it in in a head-to-head league) and adjust your votes during Voting, right up until the phase closes.</p>
               </details>
               <details>
                 <summary>Will people know what I voted for?</summary>
@@ -701,7 +718,7 @@ export function HelpPage() {
               </details>
               <details>
                 <summary>Who am I up against in a head-to-head round?</summary>
-                <p>You find out at the reveal. While voting is open your matchup is marked as yours, but the other song is anonymous like every other. Over the season you'll face everyone in the league once.</p>
+                <p>You see your opponent from the moment the round opens, and on the ballot your own matchup is labelled with both your names. Everyone else's pairings and songs stay anonymous until the reveal. Over the season you'll face everyone in the league once.</p>
               </details>
               <details>
                 <summary>What happens if a head-to-head matchup is tied?</summary>
@@ -709,7 +726,7 @@ export function HelpPage() {
               </details>
               <details>
                 <summary>What if I miss a head-to-head deadline?</summary>
-                <p>If you don't submit a song, you lose that round's matchup by walkover and your opponent gets the win (if your opponent didn't submit either, it's a no contest). If you have the bye that round, nothing happens — the bye isn't scored.</p>
+                <p>If you don't submit a song, you lose that round's matchup by walkover and your opponent wins by walkover (they'll see that when submitting closes). If your opponent didn't submit either, it's a no contest. If you have the bye that round, nothing happens — the bye isn't scored.</p>
               </details>
               <details>
                 <summary>Why can't I join this head-to-head league?</summary>
