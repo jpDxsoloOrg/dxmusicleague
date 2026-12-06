@@ -196,6 +196,11 @@ export interface Submission {
   comment?: string;
   /** When the pick was (last) submitted — feeds the activity feed. */
   submittedAt?: string;
+  /** Head-to-head lock-in (HTH-22): when the player made this pick final. One-way
+   *  — set once, never cleared — and a locked pick can't be edited or withdrawn
+   *  (409). Only the player's opponent may ever be told it is set; it is not part
+   *  of the activity feed or any third-party view. Absent = not locked. */
+  lockedAt?: string;
 }
 
 /** A cast ballot: one voter's whole vote in one round, stored as one atomic

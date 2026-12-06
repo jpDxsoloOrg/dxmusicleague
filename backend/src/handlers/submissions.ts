@@ -9,10 +9,11 @@
 // the allowance is full; players remove a pick to change their mind.
 
 import { randomUUID } from "node:crypto";
-import type { MusicProviderId, Submission, Track } from "../domain/types.ts";
+import type { League, MusicProviderId, Round, Submission, Track } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
-import { badRequest, forbidden, notFound } from "../domain/errors.ts";
-import { anonymousSong, departedParticipants, inAnonymousOrder } from "../domain/matchups.ts";
+import { badRequest, conflict, forbidden, notFound } from "../domain/errors.ts";
+import { seasonLocked } from "../domain/freeze.ts";
+import { anonymousSong, departedParticipants, deriveRoundMatchups, inAnonymousOrder } from "../domain/matchups.ts";
 import type { AnonSong } from "../domain/matchups.ts";
 import { autoAdvanceRound } from "./progression.ts";
 import type { Deps } from "./leagues.ts";
@@ -75,9 +76,26 @@ async function roundForMember(deps: Deps, caller: string, roundId: string) {
   return { round, league };
 }
 
+/** Locking is a head-to-head, in-a-matchup thing: refuse it in a standard
+ *  league, before the season freezes (no matchups yet), for the bye player (no
+ *  opponent to lock against), and for anyone the schedule doesn't place. */
+function assertCanLock(league: League, round: Round, caller: string): void {
+  if (!seasonLocked(league)) throw badRequest("Locking in is only for head-to-head rounds.");
+  const set = deriveRoundMatchups(league, round, []);
+  if (set.bye?.userId === caller) throw badRequest("You have a bye this round, so there's no opponent to lock in against.");
+  if (!set.matchups.some((m) => m.a.userId === caller || m.b.userId === caller)) {
+    throw badRequest("You're not in a matchup this round.");
+  }
+}
+
+const lockedConflict = (what: "edit" | "remove") =>
+  conflict(`You've locked in this song, so you can't ${what} it.`);
+
 export interface SubmitInput {
   track: unknown;
   comment?: string;
+  /** Head-to-head: also lock the song in (final, one-way). */
+  lock?: boolean;
 }
 
 export async function submitSong(
@@ -97,6 +115,8 @@ export async function submitSong(
   // Allowance of 1 → a re-submit replaces the pick (stable id). Larger
   // allowance → each submit adds a pick; at the cap, ask them to remove one.
   const replacing = allowance === 1 ? mine[0] : undefined;
+  if (replacing?.lockedAt) throw lockedConflict("edit");
+  if (input?.lock === true) assertCanLock(league, round, caller);
   if (!replacing && mine.length >= allowance) {
     throw badRequest(
       `You've already submitted ${allowance} songs for this round — remove one to change your picks.`,
@@ -115,11 +135,31 @@ export async function submitSong(
     track,
     comment: optStr(input?.comment?.trim()),
     submittedAt: new Date().toISOString(),
+    ...(input?.lock === true ? { lockedAt: new Date().toISOString() } : {}),
   };
   await deps.repo.putSubmission(submission);
   // Timed leagues: if that filled the last open slot, close submissions now.
   await autoAdvanceRound(deps, league, round);
   return submission;
+}
+
+/** Lock in a song submitted earlier (head-to-head). One-way: there is no
+ *  unlock, and locking again changes nothing. Writes no activity entry —
+ *  `submittedAt` (what the feed reads) is left as it was. */
+export async function lockSubmission(deps: Deps, caller: string, roundId: string): Promise<Submission> {
+  const { round, league } = await roundForMember(deps, caller, roundId);
+  if (round.status !== "submitting") throw badRequest("This round isn't accepting submissions right now.");
+  if (deadlinePassed(round.submissionDeadline)) throw badRequest("The submission deadline has passed.");
+  assertCanLock(league, round, caller);
+
+  const mine = await deps.repo.getSubmissionsForUser(roundId, caller);
+  const pick = mine.sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+  if (!pick) throw badRequest("Submit a song before you lock it in.");
+  if (pick.lockedAt) return pick;
+
+  const locked: Submission = { ...pick, lockedAt: new Date().toISOString() };
+  await deps.repo.putSubmission(locked);
+  return locked;
 }
 
 /** Remove one of the caller's own picks while the round is still submitting. */
@@ -134,7 +174,9 @@ export async function removeSubmission(
   if (deadlinePassed(round.submissionDeadline)) throw badRequest("The submission deadline has passed.");
 
   const mine = await deps.repo.getSubmissionsForUser(roundId, caller);
-  if (!mine.some((s) => s.id === submissionId)) throw notFound("That submission isn't yours to remove.");
+  const target = mine.find((s) => s.id === submissionId);
+  if (!target) throw notFound("That submission isn't yours to remove.");
+  if (target.lockedAt) throw lockedConflict("remove");
   await deps.repo.deleteSubmission(roundId, caller, submissionId);
   return { ok: true };
 }

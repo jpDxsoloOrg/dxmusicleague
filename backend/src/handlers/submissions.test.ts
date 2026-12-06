@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import { MemoryRepository, MemoryUserDirectory } from "../data/memory.ts";
 import { DEFAULT_LEAGUE_SETTINGS, H2H_FORCED_SETTINGS } from "../domain/types.ts";
 import type { League, Submission } from "../domain/types.ts";
-import { getMySubmissions, listVotableSubmissions, removeSubmission, submitSong } from "./submissions.ts";
+import { ApiError } from "../domain/errors.ts";
+import { deriveRoundMatchups, matchupState } from "../domain/matchups.ts";
+import { getMySubmissions, listVotableSubmissions, lockSubmission, removeSubmission, submitSong } from "./submissions.ts";
+import { leaveLeague } from "./leagues.ts";
 import type { Deps } from "./leagues.ts";
 
 const ROUND = "r-test"; // an open round with no deadline (created fresh per test)
@@ -204,4 +207,151 @@ test("headToHead: a departed player's song is withdrawn first, the rest still in
     assert.deepEqual(list.map((s) => s.id), expectedIds(VIEWER, ["u-ben"]), order.name);
     assert.deepEqual(list, expectedList(subs, expectedIds(VIEWER, ["u-ben"])), order.name);
   }
+});
+
+// ---- HTH-22 part 1: lock-in -------------------------------------------------
+// A player can make their song final. Locked = no edit, no withdraw (409, in the
+// handlers); leaving still works; the bye player can't lock; locking leaves
+// `submittedAt` alone, so the activity feed gets nothing new from it.
+
+/** A frozen head-to-head league of `players` (the first is the owner) in a
+ *  submitting round. Returns the deps plus who plays whom, read from the
+ *  derived matchups so the test never hard-codes the shuffle. */
+async function lockFixture(players: string[]) {
+  const repo = new MemoryRepository(false);
+  const league: League = {
+    id: "lg-lock", name: "Lock", ownerId: players[0]!, musicProvider: "mock", format: "headToHead",
+    settings: { ...DEFAULT_LEAGUE_SETTINGS, ...H2H_FORCED_SETTINGS },
+    memberIds: [...players], inviteCode: "LOCK-1", visibility: "private", roundCount: 3, progression: "manual",
+    h2hParticipants: [...players], h2hSalt: "0123456789abcdef0123456789abcdef",
+  };
+  await repo.createLeague(league);
+  const round = { id: ROUND, leagueId: league.id, index: 1, theme: "Theme", status: "submitting" as const };
+  await repo.createRound(round);
+  const set = deriveRoundMatchups(league, round, []);
+  const d: Deps = { repo, users: new MemoryUserDirectory() };
+  return { d, set, pair: set.matchups[0]! };
+}
+
+const songFor = (userId: string) =>
+  track({ id: `t-${userId}`, providerTrackId: `yt-${userId}`, title: `Song of ${userId}`, artists: [`Artist ${userId}`] });
+
+test("lock: neither, one, then both players locked — only the locked pick carries lockedAt", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  const [a, b] = [pair.a.userId, pair.b.userId];
+  await submitSong(d, a, ROUND, { track: songFor(a) });
+  await submitSong(d, b, ROUND, { track: songFor(b) });
+  assert.equal((await getMySubmissions(d, a, ROUND))[0]?.lockedAt, undefined);
+  assert.equal((await getMySubmissions(d, b, ROUND))[0]?.lockedAt, undefined);
+
+  const lockedA = await lockSubmission(d, a, ROUND);
+  assert.ok(lockedA.lockedAt);
+  assert.ok((await getMySubmissions(d, a, ROUND))[0]?.lockedAt);
+  assert.equal((await getMySubmissions(d, b, ROUND))[0]?.lockedAt, undefined);
+
+  await submitSong(d, b, ROUND, { track: songFor(b), lock: true }); // lock while re-submitting
+  assert.ok((await getMySubmissions(d, b, ROUND))[0]?.lockedAt);
+});
+
+test("lock: submitting with lock:true saves the song already locked", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  const sub = await submitSong(d, pair.a.userId, ROUND, { track: songFor(pair.a.userId), lock: true });
+  assert.ok(sub.lockedAt);
+  assert.equal((await getMySubmissions(d, pair.a.userId, ROUND))[0]?.lockedAt, sub.lockedAt);
+});
+
+test("lock: locking is one-way and repeating it changes nothing, not even submittedAt", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  const a = pair.a.userId;
+  const sub = await submitSong(d, a, ROUND, { track: songFor(a) });
+  const first = await lockSubmission(d, a, ROUND);
+  const again = await lockSubmission(d, a, ROUND);
+  assert.equal(again.lockedAt, first.lockedAt);
+  // The activity feed reads submittedAt: locking must not move it.
+  assert.equal(first.submittedAt, sub.submittedAt);
+  assert.equal((await getMySubmissions(d, a, ROUND))[0]?.submittedAt, sub.submittedAt);
+});
+
+test("lock: editing a locked song is a 409", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  const a = pair.a.userId;
+  await submitSong(d, a, ROUND, { track: songFor(a), lock: true });
+  await assert.rejects(
+    () => submitSong(d, a, ROUND, { track: track({ providerTrackId: "yt-other", title: "Other", artists: ["Someone"] }) }),
+    (err: unknown) => err instanceof ApiError && err.statusCode === 409,
+  );
+  assert.equal((await getMySubmissions(d, a, ROUND))[0]?.track.title, `Song of ${a}`);
+});
+
+test("lock: withdrawing a locked song is a 409", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  const a = pair.a.userId;
+  const sub = await submitSong(d, a, ROUND, { track: songFor(a) });
+  await lockSubmission(d, a, ROUND);
+  await assert.rejects(
+    () => removeSubmission(d, a, ROUND, sub.id),
+    (err: unknown) => err instanceof ApiError && err.statusCode === 409,
+  );
+  assert.equal((await getMySubmissions(d, a, ROUND)).length, 1);
+});
+
+test("lock: an unlocked pick can still be edited and withdrawn", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  const a = pair.a.userId;
+  const sub = await submitSong(d, a, ROUND, { track: songFor(a) });
+  const edited = await submitSong(d, a, ROUND, { track: track({ providerTrackId: "yt-new", title: "New", artists: ["New Artist"] }) });
+  assert.equal(edited.id, sub.id);
+  await removeSubmission(d, a, ROUND, sub.id);
+  assert.deepEqual(await getMySubmissions(d, a, ROUND), []);
+});
+
+test("lock: the bye player can't lock, by either route (400)", async () => {
+  const { d, set } = await lockFixture(["u-ana", "u-ben", "u-cyd"]);
+  const bye = set.bye!.userId;
+  const isBadRequest = (err: unknown) => err instanceof ApiError && err.statusCode === 400;
+  await assert.rejects(() => submitSong(d, bye, ROUND, { track: songFor(bye), lock: true }), isBadRequest);
+  assert.deepEqual(await getMySubmissions(d, bye, ROUND), []); // nothing was saved
+  await submitSong(d, bye, ROUND, { track: songFor(bye) }); // submitting as usual still works
+  await assert.rejects(() => lockSubmission(d, bye, ROUND), isBadRequest);
+  assert.equal((await getMySubmissions(d, bye, ROUND))[0]?.lockedAt, undefined);
+});
+
+test("lock: needs a submitted song first, and only works in a head-to-head league (400)", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  await assert.rejects(
+    () => lockSubmission(d, pair.a.userId, ROUND),
+    (err: unknown) => err instanceof ApiError && err.statusCode === 400,
+  );
+  const std = await deps(); // a standard league
+  await submitSong(std, "u-sarah", ROUND, { track: track() });
+  await assert.rejects(
+    () => lockSubmission(std, "u-sarah", ROUND),
+    (err: unknown) => err instanceof ApiError && err.statusCode === 400,
+  );
+  await assert.rejects(
+    () => submitSong(std, "u-james", ROUND, { track: track({ providerTrackId: "yt9", title: "X", artists: ["Y"] }), lock: true }),
+    (err: unknown) => err instanceof ApiError && err.statusCode === 400,
+  );
+});
+
+test("lock: a locked player leaving stays allowed; their song is withdrawn and the opponent is not shown it", async () => {
+  const { d, pair } = await lockFixture(["u-ana", "u-ben", "u-cyd", "u-dot"]);
+  // The owner (u-ana) can't leave, so pick the leaver from the pair who isn't the owner.
+  const leaver = pair.a.userId === "u-ana" ? pair.b.userId : pair.a.userId;
+  const stayer = leaver === pair.a.userId ? pair.b.userId : pair.a.userId;
+  await submitSong(d, leaver, ROUND, { track: songFor(leaver), lock: true });
+  await submitSong(d, stayer, ROUND, { track: songFor(stayer), lock: true });
+
+  await leaveLeague(d, leaver, "lg-lock", leaver); // allowed despite the lock
+
+  const league = (await d.repo.getLeague("lg-lock"))!;
+  const round = (await d.repo.getRound(ROUND))!;
+  const subs = await d.repo.getSubmissionsForRound(ROUND);
+  const after = deriveRoundMatchups(league, round, subs);
+  const m = after.matchups.find((x) => x.a.userId === leaver || x.b.userId === leaver)!;
+  const [gone, kept] = m.a.userId === leaver ? [m.a, m.b] : [m.b, m.a];
+  assert.equal(gone.departed, true);
+  assert.equal(gone.submission, undefined); // withdrawn
+  assert.equal(matchupState(m), "walkover"); // the stayer's song stands alone
+  assert.equal(kept.submission?.userId, stayer);
 });
