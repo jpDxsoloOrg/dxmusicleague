@@ -23,9 +23,11 @@ import {
   departedParticipants,
   deriveRoundMatchups,
   inAnonymousOrder,
+  inMatchup,
   matchupsView,
   memberSongCount,
   membersWithSong,
+  opponentIdOf,
   roundSettled,
   votingPanelNames,
   votingTurnout,
@@ -751,15 +753,26 @@ export interface MatchupView {
   a: VotableSubmission | null;
   b: VotableSubmission | null;
   isMine: boolean;
+  // HTH-22 — on the viewer's OWN matchup only, while the round is in play: the
+  // one pair-scoped exception to anonymity. Absent on every other matchup.
+  /** Who the viewer faces and how far along they are (`left`: departed). */
+  opponent?: { userId: string; displayName: string; status: "none" | "submitted" | "locked" | "left" };
+  /** Has the viewer locked their own song in? */
+  myLocked?: boolean;
+  /** The opponent's song + their note — only once both are locked, or once
+   *  submitting has closed; never when the opponent left. */
+  opponentSong?: VotableSubmission & { comment?: string };
 }
 
 /** A head-to-head round's matchups (sorted by matchup id) plus the bye
  *  player's exhibition song — `null` for an even field or a bye with no song.
  *  The exhibition takes no pick; anything with both songs and `!isMine`
- *  does. */
+ *  does. While submitting a member gets only their own matchup (and no bye
+ *  song); `viewerBye` is true when they have the bye — no opponent, no lock-in. */
 export interface RoundMatchups {
   matchups: MatchupView[];
   bye: VotableSubmission | null;
+  viewerBye?: boolean;
 }
 
 /** The caller's cast ballot (GET my-ballot), pre-filling the vote page. A
@@ -1413,14 +1426,16 @@ function assertNoDuplicate(track: Track, others: ServerSubmission[]): void {
 
 /** submitSong for a head-to-head round: one song per player (the forced
  *  allowance), so a re-submit replaces the pick and keeps its id. */
-export function submitHeadToHeadSong(roundId: string, track: Track, comment?: string): Submission {
-  const { round } = memberRound(roundId);
+export function submitHeadToHeadSong(roundId: string, track: Track, comment?: string, lock?: boolean): Submission {
+  const { round, league } = memberRound(roundId);
   if (round.status !== "submitting") throw new Error("This round isn't accepting submissions right now.");
   if (deadlinePassed(round.submissionDeadline)) throw new Error("The submission deadline has passed.");
   if (!track?.title?.trim()) throw new Error("That track is missing a title.");
 
   const all = roundSubmissions(roundId);
   const replacing = all.find((s) => s.userId === currentUser.id);
+  if (replacing?.lockedAt) throw lockedConflict("edit"); // 409 on the API
+  if (lock === true) assertCanLock(league, round); // 400 on the API
   assertNoDuplicate(track, all.filter((s) => s.id !== replacing?.id));
   const submission: ServerSubmission = {
     id: replacing?.id ?? `sub-${Math.random().toString(16).slice(2, 10)}${Date.now().toString(16)}`,
@@ -1429,11 +1444,43 @@ export function submitHeadToHeadSong(roundId: string, track: Track, comment?: st
     track,
     comment: comment?.trim() || undefined,
     submittedAt: new Date().toISOString(),
+    ...(lock === true ? { lockedAt: new Date().toISOString() } : {}),
   };
   const at = replacing ? h2hSubmissions.indexOf(replacing) : -1;
   if (at >= 0) h2hSubmissions[at] = submission;
   else h2hSubmissions.push(submission);
   return submission;
+}
+
+// The API's lock-in rules (handlers/submissions.ts), with the same messages;
+// the API answers 409 for `lockedConflict` and 400 for the rest.
+const lockedConflict = (what: "edit" | "remove") => new Error(`You've locked in this song, so you can't ${what} it.`);
+
+/** Locking is a head-to-head, in-a-matchup thing: refused for the bye player
+ *  and for anyone the schedule doesn't place. */
+function assertCanLock(league: League, round: Round): void {
+  if (!h2hSeasonLocked(league)) throw new Error("Locking in is only for head-to-head rounds.");
+  const set = roundMatchups(league, round, { departed: [] });
+  if (set.bye?.userId === currentUser.id) {
+    throw new Error("You have a bye this round, so there's no opponent to lock in against.");
+  }
+  if (!set.matchups.some((m) => inMatchup(m, currentUser.id))) throw new Error("You're not in a matchup this round.");
+}
+
+/** POST /rounds/:roundId/submission/lock — lock in the song submitted
+ *  earlier. One-way; locking again changes nothing. */
+export function lockHeadToHeadSong(roundId: string): Submission {
+  const { round, league } = memberRound(roundId);
+  if (round.status !== "submitting") throw new Error("This round isn't accepting submissions right now.");
+  if (deadlinePassed(round.submissionDeadline)) throw new Error("The submission deadline has passed.");
+  assertCanLock(league, round);
+  const at = h2hSubmissions.findIndex((s) => s.roundId === roundId && s.userId === currentUser.id);
+  if (at < 0) throw new Error("Submit a song before you lock it in.");
+  const pick = h2hSubmissions[at]!;
+  if (pick.lockedAt) return pick;
+  const locked: ServerSubmission = { ...pick, lockedAt: new Date().toISOString() };
+  h2hSubmissions[at] = locked;
+  return locked;
 }
 
 export function getMyHeadToHeadSubmissions(roundId: string): Submission[] {
@@ -1447,6 +1494,7 @@ export function removeHeadToHeadSubmission(roundId: string, submissionId: string
   if (deadlinePassed(round.submissionDeadline)) throw new Error("The submission deadline has passed.");
   const at = h2hSubmissions.findIndex((s) => s.id === submissionId && s.roundId === roundId && s.userId === currentUser.id);
   if (at < 0) throw new Error("That submission isn't yours to remove.");
+  if (h2hSubmissions[at]!.lockedAt) throw lockedConflict("remove"); // 409 on the API
   h2hSubmissions.splice(at, 1);
 }
 
@@ -1473,9 +1521,17 @@ export function getMatchups(roundId: string): RoundMatchups {
     if (!league.memberIds.includes(currentUser.id)) {
       throw new Error("Only league members can see the matchups before the round is revealed.");
     }
-    if (round.status !== "voting") throw new Error("The matchups aren't out yet — they're revealed when voting opens.");
+    // HTH-22: while submitting a member reads their OWN matchup only.
+    if (round.status !== "voting" && round.status !== "submitting") {
+      throw new Error("The matchups aren't out yet — they're revealed when voting opens.");
+    }
   }
-  return matchupsView(roundMatchups(league, round), currentUser.id);
+  const set = roundMatchups(league, round);
+  if (roundSettled(round)) return matchupsView(set, currentUser.id);
+  const displayNames = new Map<string, string>();
+  const opponentId = opponentIdOf(set, currentUser.id);
+  if (opponentId) displayNames.set(opponentId, userView(opponentId).displayName);
+  return matchupsView(set, currentUser.id, { submitting: round.status === "submitting", displayNames });
 }
 
 /** Keep only comments on real songs, trimmed and non-empty. */

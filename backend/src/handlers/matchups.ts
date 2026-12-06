@@ -30,7 +30,7 @@
 import type { Ballot, League, Round, Submission } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
 import { badRequest, forbidden, notFound } from "../domain/errors.ts";
-import { deriveRoundMatchups, matchupsView, roundSettled, votingTurnout } from "../domain/matchups.ts";
+import { deriveRoundMatchups, matchupsView, opponentIdOf, roundSettled, votingTurnout } from "../domain/matchups.ts";
 import type { DeriveOptions, RoundMatchupSet, RoundMatchupsView, VotingTurnout } from "../domain/matchups.ts";
 import type { Deps } from "./leagues.ts";
 
@@ -79,8 +79,9 @@ export async function loadVotingTurnout(
 }
 
 /** GET /rounds/:roundId/matchups. 400 for a standard league's round (no
- *  matchups there), 403 before voting opens or for a non-member before the
- *  reveal. */
+ *  matchups there), 403 before submitting opens / during previewing, or for a
+ *  non-member before the reveal. While submitting a member gets only their own
+ *  matchup (HTH-22). */
 export async function listMatchups(deps: Deps, caller: string, roundId: string): Promise<RoundMatchupsView> {
   const round = await deps.repo.getRound(roundId);
   if (!round) throw notFound("That round doesn't exist.");
@@ -94,8 +95,18 @@ export async function listMatchups(deps: Deps, caller: string, roundId: string):
     if (!league.memberIds.includes(caller)) {
       throw forbidden("Only league members can see the matchups before the round is revealed.");
     }
-    if (round.status !== "voting") throw forbidden("The matchups aren't out yet — they're revealed when voting opens.");
+    // HTH-22: while submitting, a member may read their OWN matchup (who they
+    // face, lock status, the opponent's song once both lock). Nothing else.
+    if (round.status !== "voting" && round.status !== "submitting") {
+      throw forbidden("The matchups aren't out yet — they're revealed when voting opens.");
+    }
   }
 
-  return matchupsView(await loadRoundMatchups(deps, league, round), caller);
+  const set = await loadRoundMatchups(deps, league, round);
+  if (roundSettled(round)) return matchupsView(set, caller);
+
+  const displayNames = new Map<string, string>();
+  const opponentId = opponentIdOf(set, caller);
+  if (opponentId) displayNames.set(opponentId, await deps.users.getDisplayName(opponentId));
+  return matchupsView(set, caller, { submitting: round.status === "submitting", displayNames });
 }
