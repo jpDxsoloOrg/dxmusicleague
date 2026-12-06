@@ -266,9 +266,12 @@ async function freezeSeasonIfNeeded(deps: Deps, league: League, round: Round): P
 /** Bound on the re-plan loop below. A pass is lost only to another request
  *  that changed the salt first (a concurrent opener's re-plan or unfreeze), or
  *  to a member leaving again between our read and write; joins are already
- *  closed, so each rival can only get in the way a few times. The cap just
- *  turns a store that never settles into a loud error instead of a spin. */
-const MAX_ORDER_SETTLES = 3;
+ *  closed, so each rival can only get in the way a few times. A winning
+ *  re-plan re-reads to confirm, so even one late join already takes 2 passes,
+ *  and a leave that overtakes a re-plan needs more; 5 leaves room for that.
+ *  The cap just turns a store that never settles into a loud error instead
+ *  of a spin. */
+const MAX_ORDER_SETTLES = 5;
 
 /**
  * Round 1 is opening and the season should now be frozen — by this request, a
