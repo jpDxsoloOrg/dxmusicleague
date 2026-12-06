@@ -10,6 +10,7 @@ import * as submissions from "../handlers/submissions.ts";
 import * as voting from "../handlers/voting.ts";
 import * as matchups from "../handlers/matchups.ts";
 import * as providers from "../handlers/providers.ts";
+import * as recap from "../handlers/recap.ts";
 
 export interface RouteRequest {
   /** The authenticated caller's user id (Cognito `sub`, or a dev stub locally). */
@@ -87,6 +88,13 @@ export function buildRoutes(deps: Deps): Route[] {
       method: "GET",
       pattern: "/leagues/:leagueId/public",
       handler: (req) => leagues.getPublicLeaguePreview(deps, req.caller, req.params.leagueId!),
+    },
+    {
+      // Season recap of a finished league: 409 until it finishes; members, or
+      // any signed-in user for a public league.
+      method: "GET",
+      pattern: "/leagues/:leagueId/recap",
+      handler: (req) => recap.getRecap(deps, req.caller, req.params.leagueId!),
     },
     {
       // Claim a spot in an open public league = create the caller's membership.
