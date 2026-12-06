@@ -33,22 +33,46 @@
 
 import type { Ballot, League, Round, Submission, Track } from "./types.ts";
 import { leagueFormat } from "./types.ts";
-import type { LeagueFormat } from "./types.ts";
+import type { LeagueFormat, LeagueSettings } from "./types.ts";
 import { deriveRoundMatchups, roundSettled } from "./matchups.ts";
 import { rankSubmissions, resolveMatchups, settleMatchups, tallySongs } from "./rules.ts";
 import type { SettledSide } from "./rules.ts";
+import { sortStandings } from "./standings.ts";
+import type { StandingTotals } from "./standings.ts";
+import { awardBallots, computeAwards } from "./awards.ts";
+import type { Award } from "./awards.ts";
+
+export type { Award, AwardRef } from "./awards.ts";
 
 export interface RecapUser {
   id: string;
   displayName: string;
 }
 
+/** A player's place on the final board, as the league page shows it. Only
+ *  current members have one (the board lists members only). */
+export interface RecapStanding {
+  rank: number;
+  points: number;
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
 /** A player in the season: everyone who submitted a song in a revealed round
  *  or left a comment on one. `departed` = no longer a member of the league. */
 export interface RecapMember extends RecapUser {
   departed: boolean;
+  standing?: RecapStanding;
   /** Not stored anywhere yet; the UI draws initials from the name. */
   avatarUrl?: string;
+}
+
+/** A revealed round, in round order. */
+export interface RecapRound {
+  roundId: string;
+  roundNumber: number;
+  theme: string;
 }
 
 interface RecapSongBase {
@@ -69,6 +93,8 @@ export interface RecapStandardSong extends RecapSongBase {
   pointsFor: number;
   pointsAgainst: number;
   rank: number;
+  /** Distinct voters who gave it points. */
+  distinctVoters: number;
 }
 
 /** How a head-to-head song's matchup ended, for the song's own player.
@@ -99,23 +125,16 @@ export interface RecapCount {
   count: number;
 }
 
-/** Placeholder for REC-02: what an award needs to point at the recap. */
-export interface RecapAward {
-  id: string;
-  title: string;
-  description: string;
-  userId?: string;
-  /** Anchors into `songs` / rounds so the page can link the award to its proof. */
-  refs: Array<{ submissionId?: string; roundId?: string }>;
-}
-
 export interface SeasonRecap {
-  league: { id: string; name: string; format: LeagueFormat; roundCount: number };
+  /** `downvotePoolSize` is the anti-votes each voter had per round (0 = off). */
+  league: { id: string; name: string; format: LeagueFormat; roundCount: number; downvotePoolSize: number };
+  /** The revealed rounds, in round order. */
+  rounds: RecapRound[];
   members: RecapMember[];
   songs: RecapSong[];
   comments: RecapComment[];
   commentStats: { given: RecapCount[]; received: RecapCount[] };
-  awards: RecapAward[];
+  awards: Award[];
 }
 
 /** One round with everything the recap reads from it. */
@@ -126,8 +145,12 @@ export interface RecapRoundInput {
 }
 
 export interface RecapInput {
-  league: Pick<League, "id" | "name" | "format" | "roundCount" | "memberIds" | "h2hParticipants" | "h2hSalt">;
+  league: Pick<League, "id" | "name" | "format" | "roundCount" | "memberIds" | "h2hParticipants" | "h2hSalt"> & {
+    settings?: Pick<LeagueSettings, "downvotePoolSize">;
+  };
   rounds: readonly RecapRoundInput[];
+  /** The league's standing rows (ex-members' too; only members make the board). */
+  standings?: readonly StandingTotals[];
   /** Display names by user id; an id without one reads as itself. */
   names: Readonly<Record<string, string>>;
 }
@@ -192,10 +215,30 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
 
   const memberIds = [...new Set([...submitters, ...songs.map((s) => s.submitter.id), ...comments.map((c) => c.voter.id)])];
   const current = new Set(league.memberIds);
-  const members: RecapMember[] = memberIds.map((id) => ({ ...user(id), departed: !current.has(id) }));
+  // The final board, ordered by the league's own standings rule (as the league
+  // page does): current members only, rank = position.
+  const board = sortStandings(
+    format,
+    (input.standings ?? []).filter((s) => current.has(s.userId)).map((s) => ({ ...s, displayName: user(s.userId).displayName })),
+  );
+  const standing = new Map<string, RecapStanding>(
+    board.map((s, i) => [s.userId, { rank: i + 1, points: s.points, wins: s.wins, losses: s.losses, draws: s.draws }]),
+  );
+  const members: RecapMember[] = memberIds.map((id) => ({
+    ...user(id),
+    departed: !current.has(id),
+    ...(standing.has(id) ? { standing: standing.get(id)! } : {}),
+  }));
 
-  return {
-    league: { id: league.id, name: league.name, format, roundCount: league.roundCount || revealed.length },
+  const recap: SeasonRecap = {
+    league: {
+      id: league.id,
+      name: league.name,
+      format,
+      roundCount: league.roundCount || revealed.length,
+      downvotePoolSize: league.settings?.downvotePoolSize ?? 0,
+    },
+    rounds: revealed.map(({ round }) => ({ roundId: round.id, roundNumber: round.index, theme: round.theme })),
     members,
     songs,
     comments,
@@ -205,6 +248,8 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
     },
     awards: [],
   };
+  // The per-voter ballots feed the awards here and go no further.
+  return { ...recap, awards: computeAwards(recap, awardBallots(revealed)) };
 }
 
 /** Counts per user, biggest first; equal counts by user id so it is stable. */
@@ -243,7 +288,14 @@ function standardSongs(
     }),
   ).map(({ sub, points, rank }) => {
     const t = byId.get(sub.id);
-    return { ...base(sub), points, pointsFor: t?.pointsFor ?? 0, pointsAgainst: t?.pointsAgainst ?? 0, rank };
+    return {
+      ...base(sub),
+      points,
+      pointsFor: t?.pointsFor ?? 0,
+      pointsAgainst: t?.pointsAgainst ?? 0,
+      rank,
+      distinctVoters: t?.distinctVoters ?? 0,
+    };
   });
 }
 

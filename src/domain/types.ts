@@ -164,10 +164,21 @@ export interface RecapUser {
   displayName: string;
 }
 
+/** A player's place on the final board, as the league page shows it. */
+export interface RecapStanding {
+  rank: number;
+  points: number;
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
 /** A player in the season: everyone who submitted in a revealed round or left
  *  a comment on one. `departed` = no longer a member of the league. */
 export interface RecapMember extends RecapUser {
   departed: boolean;
+  /** Their place on the final board; current members only. */
+  standing?: RecapStanding;
   /** Not stored anywhere yet; draw initials from the name (`Avatar`). */
   avatarUrl?: string;
 }
@@ -190,6 +201,8 @@ export interface RecapStandardSong extends RecapSongBase {
   pointsFor: number;
   pointsAgainst: number;
   rank: number;
+  /** Distinct voters who gave it points. */
+  distinctVoters: number;
 }
 
 /** How a head-to-head song's matchup ended, for the song's own player.
@@ -221,18 +234,37 @@ export interface RecapCount {
   count: number;
 }
 
-/** Filled in by REC-02. `refs` anchor an award to the songs / rounds it is
- *  about, by `submissionId` / `roundId`. */
-export interface RecapAward {
+/** What an award points at, by id, so the page can link it to its proof. */
+export interface AwardRef {
+  submissionId?: string;
+  roundId?: string;
+}
+
+/** An end-of-season award (REC-02). Ties share it: every tied player is in
+ *  `winners`. Awards nobody qualified for are not sent. */
+export interface Award {
   id: string;
   title: string;
-  description: string;
-  userId?: string;
-  refs: Array<{ submissionId?: string; roundId?: string }>;
+  emoji: string;
+  blurb: string;
+  winners: RecapUser[];
+  /** What earned it, e.g. "14 comments" or "+23 in Round 4". */
+  stat: string;
+  refs: AwardRef[];
+}
+
+/** A revealed round, in round order. */
+export interface RecapRound {
+  roundId: string;
+  roundNumber: number;
+  theme: string;
 }
 
 export interface SeasonRecap {
-  league: { id: string; name: string; format: LeagueFormat; roundCount: number };
+  /** `downvotePoolSize` is the anti-votes each voter had per round (0 = off). */
+  league: { id: string; name: string; format: LeagueFormat; roundCount: number; downvotePoolSize: number };
+  /** The revealed rounds, in round order. */
+  rounds: RecapRound[];
   members: RecapMember[];
   /** Every revealed song, in round order. */
   songs: RecapSong[];
@@ -240,7 +272,7 @@ export interface SeasonRecap {
   comments: RecapComment[];
   /** Counts per user, biggest first. `received` counts against the song's submitter. */
   commentStats: { given: RecapCount[]; received: RecapCount[] };
-  awards: RecapAward[];
+  awards: Award[];
 }
 
 /** Has a head-to-head season been scheduled? The server freezes the season

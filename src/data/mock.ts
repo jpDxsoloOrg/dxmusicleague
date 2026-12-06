@@ -1860,13 +1860,15 @@ export function getRecap(leagueId: string): SeasonRecap {
 
   const names = Object.fromEntries(Object.values(users).map((u) => [u.id, u.displayName]));
   if (!isHeadToHead(league)) {
-    return buildSeasonRecap({ league, rounds: recapStandardRounds.get(leagueId) ?? [], names });
+    const standings = (STANDINGS[leagueId] ?? []).map((s) => ({ userId: s.userId, points: s.points, wins: 0, losses: 0, draws: 0 }));
+    return buildSeasonRecap({ league, rounds: recapStandardRounds.get(leagueId) ?? [], standings, names });
   }
+  const standings = [...h2hStandingRows.entries()].filter(([key]) => key.startsWith(`${leagueId}/`)).map(([, row]) => row);
   const season = h2hSeasons.get(leagueId);
   const read = leagueRounds.map((page): RecapRoundInput => {
     const pins = h2hPins.get(page.id);
     const round: ServerRound = { ...page, ...(pins ? { h2hDeparted: pins.departed, h2hTally: pins.tally } : {}) };
     return { round, submissions: roundSubmissions(page.id), ballots: roundBallots(page.id) };
   });
-  return buildSeasonRecap({ league: { ...league, h2hParticipants: season?.participants, h2hSalt: season?.salt }, rounds: read, names });
+  return buildSeasonRecap({ league: { ...league, h2hParticipants: season?.participants, h2hSalt: season?.salt }, rounds: read, standings, names });
 }
