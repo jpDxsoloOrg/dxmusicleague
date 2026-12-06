@@ -60,6 +60,15 @@ export interface Repository {
    *    one. Only the opening request does this, before round 1 is written;
    *    once a round has opened, the order never changes. */
   freezeH2HSeason(leagueId: string, freeze: SeasonFreeze, replacesSalt?: string): Promise<boolean>;
+  /** Undo a head-to-head freeze that round 1's open can't go through with (a
+   *  leave left fewer than the minimum players), as one conditional write:
+   *  removes the frozen order and its salt and puts `roundCount` back to the
+   *  value the freeze overwrote. Resolves `true` when it landed, `false`
+   *  (writing nothing) when the stored salt isn't exactly `replacesSalt`
+   *  (another request re-planned or unfroze first) or the league no longer
+   *  exists. Only the opening request does this, while round 1 is still
+   *  draft; once a round has opened, the order never changes. */
+  unfreezeH2HSeason(leagueId: string, replacesSalt: string, roundCount: number): Promise<boolean>;
   /** Record `rematchId` as the league's rematch (`rematchLeagueId`, BUG-13),
    *  as one conditional write. Resolves `true` when it landed, `false`
    *  (writing nothing) when its condition failed:
