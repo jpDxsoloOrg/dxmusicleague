@@ -25,6 +25,7 @@ import {
   H2H_ROUND_ONE_FIRST_MESSAGE,
   MIN_H2H_PLAYERS,
   membersOutsideOrder,
+  participantsNoLongerMembers,
   planSeasonFreeze,
   seasonLocked,
 } from "../domain/freeze.ts";
@@ -259,30 +260,48 @@ async function freezeSeasonIfNeeded(deps: Deps, league: League, round: Round): P
     // check below settles what's stored.
     await deps.repo.freezeH2HSeason(league.id, planSeasonFreeze(league.memberIds, rng));
   }
-  await settleRoundOneOrder(deps, league.id, rng);
+  await settleRoundOneOrder(deps, league.id, rng, league.roundCount);
 }
 
-/** Bound on the re-plan loop below; two passes always suffice (see there). */
+/** Bound on the re-plan loop below. A pass is lost only to another request
+ *  that changed the salt first (a concurrent opener's re-plan or unfreeze), or
+ *  to a member leaving again between our read and write; joins are already
+ *  closed, so each rival can only get in the way a few times. The cap just
+ *  turns a store that never settles into a loud error instead of a spin. */
 const MAX_ORDER_SETTLES = 3;
 
 /**
  * Round 1 is opening and the season should now be frozen — by this request, a
  * concurrent open, or an earlier attempt whose round write never landed.
  * Confirm it from a strongly consistent read, and make sure the frozen order
- * holds every member.
+ * is exactly the current members.
  *
- * The order was planned from the member list read at the start of the PATCH.
- * A newcomer's join can commit after that read but before the freeze write
- * (its own "season open?" check passed against the un-frozen league); every
- * later join is refused atomically by the repo's season-gated join. So the
- * only members the order can lack are those few, and the set is final once
- * the freeze has landed. Round 1 isn't written yet, so no pairing has been
- * derived from the order: take them in by re-planning the whole order (fresh
- * shuffle and salt, roundCount for the bigger field), conditional on the salt
- * just read. A concurrent opener doing the same may win that write; the next
- * pass then finds nobody missing — joins are already closed.
+ * The order was planned from the member list read at the start of the PATCH,
+ * and the lobby can change between that read and the freeze write:
+ * - A newcomer's join can commit in that window (its own "season open?" check
+ *   passed against the un-frozen league); every later join is refused
+ *   atomically by the repo's season-gated join.
+ * - A member can leave in that window. Their membership row is separate from
+ *   the META item holding the order, so nothing orders the two writes.
+ * Round 1 isn't written yet, so no pairing has been derived from the order:
+ * take the change in by re-planning from the current members (fresh shuffle
+ * and salt, roundCount for the new field), conditional on the salt just read.
+ * A concurrent opener doing the same may win that write; the next pass then
+ * finds nothing to fix. If a leave left fewer than MIN_H2H_PLAYERS, unfreeze
+ * (restoring `originalRoundCount`) and refuse the open like any lobby that's
+ * too small — looping if the unfreeze loses to another request.
+ *
+ * Only while round 1 is still draft. Read from the store on every pass (the
+ * PATCH's own copy is always draft): if a concurrent open already wrote it as
+ * submitting, pairings may derive from the order, so it stands, and a leaver
+ * plays as a walkover like any post-freeze leave.
  */
-async function settleRoundOneOrder(deps: Deps, leagueId: string, rng: RandomInt): Promise<void> {
+async function settleRoundOneOrder(
+  deps: Deps,
+  leagueId: string,
+  rng: RandomInt,
+  originalRoundCount: number,
+): Promise<void> {
   for (let pass = 0; pass < MAX_ORDER_SETTLES; pass++) {
     const stored = await deps.repo.getLeague(leagueId, { consistent: true });
     // Deleted mid-open: don't write a round for it.
@@ -292,11 +311,20 @@ async function settleRoundOneOrder(deps: Deps, leagueId: string, rng: RandomInt)
     // not, something is badly off: fail loudly rather than open round 1 on
     // an un-frozen league, which could never freeze afterwards.
     if (!seasonLocked(stored)) throw new Error(`Head-to-head league ${leagueId}: opening round 1 didn't freeze the season.`);
-    const late = membersOutsideOrder(stored);
-    if (late.length === 0) return;
+    const roundOne = await deps.repo.getRound(makeRoundId(leagueId, 1), { consistent: true });
+    if (roundOne && roundOne.status !== "draft") return;
+    if (membersOutsideOrder(stored).length === 0 && participantsNoLongerMembers(stored).length === 0) return;
     if (!stored.h2hSalt) throw new Error(`Head-to-head league ${leagueId}: frozen without a schedule salt.`);
-    const replan = planSeasonFreeze([...stored.h2hParticipants!, ...late], rng);
-    if (await deps.repo.freezeH2HSeason(leagueId, replan, stored.h2hSalt)) return;
+    if (stored.memberIds.length < MIN_H2H_PLAYERS) {
+      if (await deps.repo.unfreezeH2HSeason(leagueId, stored.h2hSalt, originalRoundCount)) {
+        throw badRequest(H2H_MIN_PLAYERS_MESSAGE);
+      }
+      continue;
+    }
+    const replan = planSeasonFreeze(stored.memberIds, rng);
+    // Won or lost, the next pass re-reads: a leave can land between our read
+    // and this write, so a re-plan isn't known to be current until it's seen.
+    await deps.repo.freezeH2HSeason(leagueId, replan, stored.h2hSalt);
   }
   throw new Error(`Head-to-head league ${leagueId}: the round-1 order didn't settle.`);
 }

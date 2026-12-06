@@ -132,6 +132,16 @@ export class MemoryRepository implements Repository {
     lg.roundCount = freeze.roundCount;
     return true;
   }
+  async unfreezeH2HSeason(leagueId: string, replacesSalt: string, roundCount: number): Promise<boolean> {
+    // Same contract as DynamoRepository's conditional write: lands only over
+    // the exact stored salt, never on a league that no longer exists.
+    const lg = this.leagues.get(leagueId);
+    if (!lg || lg.h2hSalt !== replacesSalt) return false;
+    delete lg.h2hParticipants;
+    delete lg.h2hSalt;
+    lg.roundCount = roundCount;
+    return true;
+  }
   async setRematchPointer(leagueId: string, rematchId: string, replacesStale?: string): Promise<boolean> {
     // Same contract as DynamoRepository's conditional write: lands while no
     // pointer is set, or over exactly the stale one the caller names; never

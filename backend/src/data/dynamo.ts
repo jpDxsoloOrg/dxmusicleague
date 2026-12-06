@@ -287,6 +287,29 @@ export class DynamoRepository implements Repository {
     }
   }
 
+  async unfreezeH2HSeason(leagueId: string, replacesSalt: string, roundCount: number): Promise<boolean> {
+    // One conditional UpdateItem on META, the inverse of freezeH2HSeason: the
+    // order and salt go and roundCount is restored together or not at all, and
+    // only over the exact salt the caller read — so it can't undo a freeze or
+    // re-plan another request made since. Losing is a normal outcome (false).
+    // attribute_exists(PK): never create a phantom META for a deleted league.
+    try {
+      await this.doc.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { PK: `LEAGUE#${leagueId}`, SK: "META" },
+          UpdateExpression: "SET roundCount = :n REMOVE h2hParticipants, h2hSalt",
+          ConditionExpression: "attribute_exists(PK) AND h2hSalt = :old",
+          ExpressionAttributeValues: { ":n": roundCount, ":old": replacesSalt },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if ((err as { name?: string } | null)?.name === "ConditionalCheckFailedException") return false;
+      throw err;
+    }
+  }
+
   async setRematchPointer(leagueId: string, rematchId: string, replacesStale?: string): Promise<boolean> {
     // One conditional UpdateItem on the old league's META — the same pattern
     // as the season freeze above. Write-once: it lands only while no pointer

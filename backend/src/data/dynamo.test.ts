@@ -212,8 +212,9 @@ function fakeRepo(): { repo: DynamoRepository; table: Map<string, Item>; sent: u
  *  placeholders) — against one item, the way DynamoDB would. Anything else
  *  throws, so an expression this fake can't faithfully model fails loudly. */
 function applySetExpression(item: Item, expr: string, names: Record<string, string>, values: Record<string, unknown>): void {
-  const m = expr.match(/^SET\s+(.+)$/s);
+  const m = expr.match(/^SET\s+(.+?)(?:\s+REMOVE\s+(.+))?$/s);
   if (!m) throw new Error(`fake doc client: unsupported UpdateExpression ${expr}`);
+  const removed = (m[2] ?? "").split(",").map((t) => t.trim()).filter(Boolean);
   const attr = (tok: string) => (tok.startsWith("#") ? names[tok] : tok) ?? tok;
   const value = (tok: string) => {
     if (!(tok in values)) throw new Error(`fake doc client: no value for ${tok}`);
@@ -242,6 +243,7 @@ function applySetExpression(item: Item, expr: string, names: Record<string, stri
       throw new Error(`fake doc client: unsupported SET clause ${clause}`);
     }
   }
+  for (const tok of removed) delete item[attr(tok)];
 }
 
 function league(over: Partial<League> = {}): League {
@@ -444,6 +446,48 @@ test("freezeH2HSeason with replacesSalt re-plans only over that exact stored sal
   assert.equal(await repo.freezeH2HSeason("h2h", FREEZE, FREEZE.salt), false);
   assert.equal(await repo.freezeH2HSeason("gone", replan, FREEZE.salt), false);
   assert.equal(table.has("LEAGUE#gone|META"), false);
+});
+
+test("unfreezeH2HSeason: one conditional UpdateItem removes order and salt, restores roundCount, and only over the exact salt", async () => {
+  const { repo, table, sent } = fakeRepo();
+  await repo.createLeague(league({ id: "h2h", format: "headToHead", roundCount: 8 }));
+  // Un-frozen: no salt to replace → refused, nothing written.
+  assert.equal(await repo.unfreezeH2HSeason("h2h", FREEZE.salt, 8), false);
+  assert.equal(await repo.freezeH2HSeason("h2h", FREEZE), true);
+  assert.equal(table.get("LEAGUE#h2h|META")?.roundCount, 3);
+
+  assert.equal(await repo.unfreezeH2HSeason("h2h", "f".repeat(32), 8), false); // a salt we never read
+  assert.deepEqual(table.get("LEAGUE#h2h|META")?.h2hParticipants, FREEZE.participants);
+
+  sent.length = 0;
+  assert.equal(await repo.unfreezeH2HSeason("h2h", FREEZE.salt, 8), true);
+  assert.equal(sent.length, 1);
+  const update = sent[0] as UpdateCommand;
+  assert.ok(update instanceof UpdateCommand);
+  assert.deepEqual(update.input.Key, { PK: "LEAGUE#h2h", SK: "META" });
+  assert.match(update.input.ConditionExpression ?? "", /attribute_exists\(PK\)/);
+  assert.match(update.input.ConditionExpression ?? "", /h2hSalt = :old/);
+  const meta = table.get("LEAGUE#h2h|META")!;
+  assert.equal("h2hParticipants" in meta, false);
+  assert.equal("h2hSalt" in meta, false);
+  assert.equal(meta.roundCount, 8);
+  assert.equal(meta.name, "League"); // the rest of META untouched
+  // The lobby reads as un-frozen again, and can freeze afresh.
+  assert.equal((await repo.getLeague("h2h"))?.h2hParticipants, undefined);
+  assert.equal(await repo.unfreezeH2HSeason("h2h", FREEZE.salt, 8), false); // the salt is spent
+  assert.equal(await repo.freezeH2HSeason("h2h", FREEZE), true);
+});
+
+test("unfreezeH2HSeason on a missing league writes no phantom META and returns false; other errors propagate", async () => {
+  const { repo, table } = fakeRepo();
+  assert.equal(await repo.unfreezeH2HSeason("gone", FREEZE.salt, 8), false);
+  assert.equal(table.has("LEAGUE#gone|META"), false);
+
+  const boom = fakeRepo();
+  Object.assign(boom.repo, {
+    doc: { send: async () => { throw Object.assign(new Error("throttled"), { name: "ProvisionedThroughputExceededException" }); } },
+  });
+  await assert.rejects(boom.repo.unfreezeH2HSeason("h2h", FREEZE.salt, 8), /throttled/);
 });
 
 test("addMemberUnlessSeasonLocked: one transaction (META season check + MEMBER# put) — open lobby joins; after the freeze nobody does, a participant who left included (HTH-14)", async () => {

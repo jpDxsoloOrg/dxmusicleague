@@ -14,6 +14,7 @@ import {
   SEASON_LOCKED_MESSAGE,
   membersOutsideOrder,
   newScheduleSalt,
+  participantsNoLongerMembers,
   planSeasonFreeze,
   seasonJoinRefusal,
   seasonLocked,
@@ -175,4 +176,15 @@ test("membersOutsideOrder lists members missing from a frozen order — never fo
   assert.deepEqual(membersOutsideOrder({ format: "headToHead", memberIds: ["u-a"] }), []);
   assert.deepEqual(membersOutsideOrder({ format: "headToHead", h2hParticipants: [], memberIds: ["u-a"] }), []);
   assert.deepEqual(membersOutsideOrder({ format: "standard", h2hParticipants: ["u-a"], memberIds: ["u-a", "u-x"] }), []);
+});
+
+test("participantsNoLongerMembers lists frozen participants who left — never for un-frozen or standard leagues", () => {
+  const frozen = { format: "headToHead" as const, h2hParticipants: ["u-a", "u-b", "u-c"] };
+  assert.deepEqual(participantsNoLongerMembers({ ...frozen, memberIds: ["u-a", "u-b", "u-c"] }), []);
+  assert.deepEqual(participantsNoLongerMembers({ ...frozen, memberIds: ["u-a", "u-c"] }), ["u-b"]);
+  assert.deepEqual(participantsNoLongerMembers({ ...frozen, memberIds: ["u-b"] }), ["u-a", "u-c"]); // order kept
+  assert.deepEqual(participantsNoLongerMembers({ ...frozen, memberIds: ["u-a", "u-b", "u-c", "u-x"] }), []); // a newcomer isn't a leaver
+  assert.deepEqual(participantsNoLongerMembers({ format: "headToHead", memberIds: ["u-a"] }), []);
+  assert.deepEqual(participantsNoLongerMembers({ format: "headToHead", h2hParticipants: [], memberIds: [] }), []);
+  assert.deepEqual(participantsNoLongerMembers({ format: "standard", h2hParticipants: ["u-a"], memberIds: [] }), []);
 });
