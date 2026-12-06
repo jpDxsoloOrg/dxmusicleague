@@ -1,0 +1,36 @@
+.recap-page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.recap-title {
+  margin: 0;
+}
+
+.recap-locked,
+.recap-placeholder {
+  text-align: center;
+  padding: 40px 20px;
+  border: 1px dashed currentColor;
+  border-radius: 12px;
+  opacity: 0.85;
+}
+
+.recap-locked-icon {
+  font-size: 2rem;
+}
+
+@media (max-width: 600px) {
+  .recap-page {
+    padding: 16px 12px;
+  }
+
+  .recap-locked,
+  .recap-placeholder {
+    padding: 28px 14px;
+  }
+}

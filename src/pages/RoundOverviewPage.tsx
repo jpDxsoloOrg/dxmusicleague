@@ -303,6 +303,7 @@ export function RoundOverviewPage() {
               </p>
               <div className="hero-footer">
                 <Link to={`/leagues/${league.id}/reveal`} className="btn hero-cta">View final results</Link>
+                <Link to={`/leagues/${league.id}/recap`} className="btn hero-cta">See the season recap →</Link>
                 {rematchId ? (
                   <Link to={`/leagues/${rematchId}`} className="btn btn-primary hero-cta">Go to the rematch →</Link>
                 ) : (
