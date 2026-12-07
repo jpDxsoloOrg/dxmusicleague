@@ -16,6 +16,21 @@
 
 import type { League, LeagueSettings, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
+import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
+import type { ShamePostSettings } from "../../backend/src/domain/shame.ts";
+
+export interface SlackSettingsPatch {
+  leagueBotEvents?: Partial<LeagueBotEvents>;
+  shamePost?: Partial<ShamePostSettings>;
+}
+export interface ShameNowResult {
+  named: string[];
+  anonymous: number;
+}
+export interface MyShameStatus {
+  connected: boolean;
+  spared: boolean;
+}
 import type {
   BrowseLeagueSummary,
   CreateLeagueInput,
@@ -113,4 +128,22 @@ export interface DataClient {
   getMatchups(roundId: string): Promise<RoundMatchups>;
   /** A revealed round's results, either format. */
   getResults(roundId: string): Promise<RoundResults>;
+
+  // ---- Slack (SLK-02; owner-only) ----
+  // Webhook URLs go in and never come back: every call resolves to the
+  // league's `SlackStatus` (connected + a short hint per bot).
+  getSlackStatus(leagueId: string): Promise<SlackStatus>;
+  connectSlackBot(leagueId: string, bot: SlackBot, webhookUrl: string): Promise<SlackStatus>;
+  disconnectSlackBot(leagueId: string, bot: SlackBot): Promise<SlackStatus>;
+  /** Post a test message through the bot. Rejects with Slack's reason. */
+  testSlackBot(leagueId: string, bot: SlackBot): Promise<void>;
+  /** League Bot events (SLK-03) and/or the Shame Post schedule (SLK-04). */
+  updateSlackSettings(leagueId: string, patch: SlackSettingsPatch): Promise<SlackStatus>;
+
+  // ---- The Shame Post (SLK-04) ----
+  /** Owner: post a Shame Post warning for the current round right now. */
+  shameNow(leagueId: string, roundId: string): Promise<ShameNowResult>;
+  /** Member: is the Shame Post connected, and have I chosen "Spare me"? */
+  getMyShameStatus(leagueId: string): Promise<MyShameStatus>;
+  setShameSpared(leagueId: string, spared: boolean): Promise<MyShameStatus>;
 }

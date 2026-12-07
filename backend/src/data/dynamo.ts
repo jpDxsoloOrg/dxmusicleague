@@ -9,6 +9,8 @@
 //   Ballot        PK=ROUND#<roundId>  SK=BALLOT#<voterId>   (allocations; picks for H2H)
 //   Standing      PK=LEAGUE#<id>      SK=STANDING#<userId>  (points; wins/losses/draws for H2H)
 //   Invite        PK=INVITE#<code>    SK=META
+//   Slack         PK=SLACK#<leagueId> SK=CONFIG   (webhook URLs: secrets, never returned; SLK-02; leagueBotEvents, SLK-03)
+//   Slack notice  PK=ROUND#<roundId>  SK=NOTICE#<key>   (a once-only Slack post's claim + outcome; SLK-03)
 //
 // Every Repository method is implemented here (handlers reach them only
 // through the port). dynamo.test.ts exercises the item mapping and the
@@ -31,9 +33,15 @@ import { leagueFormat } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
+import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
+import type { ShamePostSettings } from "../domain/shame.ts";
 import type { Repository } from "./repository.ts";
 
 const index4 = (n: number) => String(n).padStart(4, "0");
+
+/** A conditional write refused because its condition didn't hold. */
+const isConditionFailed = (err: unknown): boolean =>
+  (err as { name?: string } | null)?.name === "ConditionalCheckFailedException";
 
 export class DynamoRepository implements Repository {
   // Plain fields (no constructor parameter properties) so this module also
@@ -351,7 +359,11 @@ export class DynamoRepository implements Repository {
       for (const it of children.Items ?? []) keys.push({ PK: it.PK as string, SK: it.SK as string });
     }
 
-    // 3) The invite-code lookup row (separate partition).
+    // 3) The Slack webhooks (separate partition; SLK-02). Deleting a key
+    //    that doesn't exist is a no-op.
+    keys.push({ PK: `SLACK#${leagueId}`, SK: "CONFIG" });
+
+    // 4) The invite-code lookup row (separate partition).
     const inviteCode = (leagueItems.Items ?? []).find((it) => it.SK === "META")?.inviteCode as string | undefined;
     if (inviteCode) keys.push({ PK: `INVITE#${inviteCode.toUpperCase()}`, SK: "META" });
 
@@ -735,6 +747,175 @@ export class DynamoRepository implements Repository {
   async addStandingRecord(leagueId: string, userId: string, delta: StandingRecordDelta): Promise<void> {
     await this.doc.send(new UpdateCommand(this.standingRecordUpdate(leagueId, userId, delta)));
   }
+  // ---- Slack (SLK-02) ----
+  async getSlackConnection(leagueId: string): Promise<SlackConnection | undefined> {
+    const res = await this.doc.send(
+      new GetCommand({ TableName: this.tableName, Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" }, ConsistentRead: true }),
+    );
+    const it = res.Item;
+    if (!it) return undefined;
+    const conn: SlackConnection = { leagueId };
+    for (const bot of ["leagueBot", "shamePost"] as const) {
+      const hook = it[bot] as { webhookUrl?: unknown; connectedAt?: unknown } | undefined;
+      if (hook && typeof hook.webhookUrl === "string") {
+        conn[bot] = { webhookUrl: hook.webhookUrl, connectedAt: String(hook.connectedAt ?? "") };
+      }
+    }
+    const events = it.leagueBotEvents as Partial<LeagueBotEvents> | undefined;
+    if (events && typeof events === "object") conn.leagueBotEvents = { ...events };
+    const shame = it.shamePostSettings as Partial<ShamePostSettings> | undefined;
+    if (shame && typeof shame === "object") {
+      conn.shamePostSettings = { ...shame, ...(Array.isArray(shame.offsetsHours) ? { offsetsHours: shame.offsetsHours.map(Number) } : {}) };
+    }
+    // A string set reads back as a Set from the document client.
+    const spared = it.shameOptOuts as Set<string> | string[] | undefined;
+    if (spared) conn.shameOptOuts = [...spared];
+    return conn;
+  }
+  async setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void> {
+    // One UpdateItem per bot, so connecting one never overwrites the other.
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: webhookUrl
+          ? "SET #bot = :hook, entity = :e, leagueId = :lid"
+          : "REMOVE #bot SET entity = :e, leagueId = :lid",
+        ExpressionAttributeNames: { "#bot": bot },
+        ExpressionAttributeValues: {
+          ":e": "slack",
+          ":lid": leagueId,
+          ...(webhookUrl ? { ":hook": { webhookUrl, connectedAt: at } } : {}),
+        },
+      }),
+    );
+  }
+  async setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void> {
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: "SET leagueBotEvents = :ev, entity = :e, leagueId = :lid",
+        ExpressionAttributeValues: { ":ev": { ...events }, ":e": "slack", ":lid": leagueId },
+      }),
+    );
+  }
+
+  async setShamePostSettings(leagueId: string, settings: ShamePostSettings): Promise<void> {
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: "SET shamePostSettings = :s, entity = :e, leagueId = :lid",
+        ExpressionAttributeValues: {
+          ":s": { enabled: settings.enabled, offsetsHours: [...settings.offsetsHours] },
+          ":e": "slack",
+          ":lid": leagueId,
+        },
+      }),
+    );
+  }
+  async setShameOptOut(leagueId: string, userId: string, spared: boolean): Promise<void> {
+    // ADD / DELETE on a string set: atomic, so concurrent toggles don't race.
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: spared
+          ? "ADD shameOptOuts :u SET entity = :e, leagueId = :lid"
+          : "DELETE shameOptOuts :u SET entity = :e, leagueId = :lid",
+        ExpressionAttributeValues: { ":u": new Set([userId]), ":e": "slack", ":lid": leagueId },
+      }),
+    );
+  }
+
+  // ---- Once-only Slack posts (SLK-03) ----
+  // Under the round's own partition (like submissions and ballots), so the
+  // league cascade delete removes them; their SK prefix keeps them out of the
+  // SUB# / BALLOT# queries.
+  private noticeKey(roundId: string, key: string) {
+    return { PK: `ROUND#${roundId}`, SK: `NOTICE#${key}` };
+  }
+  async claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean> {
+    try {
+      await this.doc.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: { ...this.noticeKey(roundId, key), entity: "slackNotice", roundId, key, status: "pending", attempts: 1, updatedAt: at },
+          ConditionExpression: "attribute_not_exists(PK)",
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+  }
+  async claimSlackNoticeAfterCooldown(roundId: string, key: string, at: string, cooldownStart: string): Promise<boolean> {
+    try {
+      await this.doc.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: { ...this.noticeKey(roundId, key), entity: "slackNotice", roundId, key, status: "pending", attempts: 1, updatedAt: at },
+          ConditionExpression: "attribute_not_exists(PK) OR #s = :failed OR updatedAt < :start",
+          ExpressionAttributeNames: { "#s": "status" },
+          ExpressionAttributeValues: { ":failed": "failed", ":start": cooldownStart },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+  }
+  async retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean> {
+    try {
+      await this.doc.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: this.noticeKey(roundId, key),
+          UpdateExpression: "SET #s = :pending, attempts = :next, updatedAt = :at REMOVE #err",
+          ConditionExpression: "#s <> :sent AND attempts = :a",
+          ExpressionAttributeNames: { "#s": "status", "#err": "error" },
+          ExpressionAttributeValues: { ":pending": "pending", ":sent": "sent", ":a": attempts, ":next": attempts + 1, ":at": at },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+  }
+  async finishSlackNotice(roundId: string, key: string, outcome: "sent" | "failed", at: string, error?: string): Promise<void> {
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: this.noticeKey(roundId, key),
+        UpdateExpression: error ? "SET #s = :s, updatedAt = :at, #err = :err" : "SET #s = :s, updatedAt = :at REMOVE #err",
+        ConditionExpression: "attribute_exists(PK)",
+        ExpressionAttributeNames: { "#s": "status", "#err": "error" },
+        ExpressionAttributeValues: { ":s": outcome, ":at": at, ...(error ? { ":err": error } : {}) },
+      }),
+    ).catch((err: unknown) => {
+      if (!isConditionFailed(err)) throw err; // the round (and its notices) was deleted meanwhile
+    });
+  }
+  async getSlackNotice(roundId: string, key: string): Promise<SlackNotice | undefined> {
+    const res = await this.doc.send(
+      new GetCommand({ TableName: this.tableName, Key: this.noticeKey(roundId, key), ConsistentRead: true }),
+    );
+    const it = res.Item;
+    if (!it) return undefined;
+    return {
+      roundId,
+      key,
+      status: it.status as SlackNotice["status"],
+      attempts: Number(it.attempts ?? 1),
+      updatedAt: String(it.updatedAt ?? ""),
+      ...(typeof it.error === "string" ? { error: it.error } : {}),
+    };
+  }
+
   /** The W/L/D increment's UpdateItem — sent alone by addStandingRecord, and
    *  as one item of the head-to-head reveal's transaction. Same item and same
    *  atomic in-place increment as addStandingPoints: every counter created at

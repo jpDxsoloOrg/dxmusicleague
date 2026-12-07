@@ -7,6 +7,8 @@
 import type { Ballot, League, LeagueSettings, Round, Submission } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
+import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
+import type { ShamePostSettings } from "../domain/shame.ts";
 
 export interface Repository {
   // ---- Leagues ----
@@ -173,6 +175,42 @@ export interface Repository {
    *  per call — no read-modify-write, so concurrent reveals can't lose a
    *  result. Leaves `points` untouched, as addStandingPoints leaves W/L/D. */
   addStandingRecord(leagueId: string, userId: string, delta: StandingRecordDelta): Promise<void>;
+
+  // ---- Slack (SLK-02) ----
+  /** The league's Slack webhooks, or undefined when none is connected. The
+   *  URLs are secrets: only the Slack handlers read this, and nothing returns
+   *  it to a client. Its own item, never on the league row, so no league
+   *  payload can carry it. Removed with the league by `deleteLeague`. */
+  getSlackConnection(leagueId: string): Promise<SlackConnection | undefined>;
+  /** Set one bot's webhook (`webhookUrl`), or clear it (`null`). The other
+   *  bot's webhook is left as it is. */
+  setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void>;
+  /** Replace which round events the League Bot announces (SLK-03). */
+  setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void>;
+  /** Replace the Shame Post's warning schedule (SLK-04). */
+  setShamePostSettings(leagueId: string, settings: ShamePostSettings): Promise<void>;
+  /** Add (`spared`) or remove a member's "Spare me" opt-out (SLK-04). One
+   *  atomic set update, so two members toggling at once don't lose either. */
+  setShameOptOut(leagueId: string, userId: string, spared: boolean): Promise<void>;
+
+  // ---- Once-only Slack posts (SLK-03/04) ----
+  /** Claim the right to send the post `key` for this round: creates its
+   *  notice (`pending`, attempt 1) ONLY if none exists, as one conditional
+   *  write. Resolves `true` for the one caller that created it, `false` for
+   *  everyone else, so of any number of racing transitions exactly one posts. */
+  claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean>;
+  /** A repeatable notice (the Shame Post's "Shame now"): claim it fresh when
+   *  it doesn't exist, when its last post failed, or when it was last touched
+   *  before `cooldownStart`. Same one-winner contract as the claim. */
+  claimSlackNoticeAfterCooldown(roundId: string, key: string, at: string, cooldownStart: string): Promise<boolean>;
+  /** Re-claim an unsent notice (failed, or left pending by a sender that
+   *  died) for a retry: `pending` again and one more attempt, ONLY if it is
+   *  still unsent with exactly `attempts` attempts. Same once-only contract
+   *  as the claim; the caller decides when a pending one counts as stale. */
+  retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean>;
+  /** Record how the claimed post went. */
+  finishSlackNotice(roundId: string, key: string, outcome: "sent" | "failed", at: string, error?: string): Promise<void>;
+  getSlackNotice(roundId: string, key: string): Promise<SlackNotice | undefined>;
 }
 
 /** Lightweight directory of display names — real impl reads from Cognito/profile

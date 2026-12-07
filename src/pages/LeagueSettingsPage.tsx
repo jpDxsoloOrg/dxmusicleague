@@ -5,6 +5,7 @@ import { leagueFormat } from "../domain/types";
 import { useAsync } from "../lib/useAsync";
 import { useAuth } from "../auth/AuthContext";
 import { Avatar } from "../components/Avatar";
+import { SlackSettings } from "../components/SlackSettings";
 import "./LeagueSettingsPage.css";
 
 // Owner-only screen to edit a league's voting rules and delete the league.
@@ -288,6 +289,8 @@ export function LeagueSettingsPage() {
             : "They can rejoin with the invite code."}
         </p>
       </section>
+
+      <SlackSettings leagueId={league.id} />
 
       <section className="settings-card danger">
         <h3 className="settings-card-title danger-title">⚠ Danger zone</h3>

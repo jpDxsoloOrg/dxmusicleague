@@ -13,6 +13,7 @@
 // on can still leave a comments-only row. Reveal and results (HTH-07)
 // dispatch on the format in handlers/results.ts.
 
+import { announceRoundStatus } from "./announce.ts";
 import type { Ballot, League, Round, Submission } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
 import { badRequest, forbidden, notFound } from "../domain/errors.ts";
@@ -216,7 +217,11 @@ export async function revealRound(deps: Deps, caller: string, roundId: string): 
   if (league.ownerId !== caller) throw forbidden("Only the league owner can reveal a round.");
   if (round.status !== "voting") throw badRequest("Only a round that's in voting can be revealed.");
 
-  return finalizeReveal(deps, round);
+  const results = await finalizeReveal(deps, round);
+  // Slack (SLK-03): the reveal is written; whichever reveal claims the notice
+  // first posts it. Never throws.
+  await announceRoundStatus(deps, league, round);
+  return results;
 }
 
 /** A revealed round's results — the same payload the reveal answered with: a

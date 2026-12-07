@@ -13,6 +13,9 @@ import "./HelpPage.css";
 // head-to-head rules live in one place, the "League formats" and
 // "Head-to-head, in detail" sections, which the notes link to. Everything here
 // describes shipped behavior only — never promise unbuilt features (playoffs).
+/** The bot manifests checked into the repo (slack/). */
+const MANIFESTS = "https://github.com/jpDxsoloOrg/dxmusicleague/blob/main/slack";
+
 const TOC: { group: string; items: { id: string; label: string }[] }[] = [
   {
     group: "The basics",
@@ -53,6 +56,8 @@ const TOC: { group: string; items: { id: string; label: string }[] }[] = [
       { id: "owner-rounds", label: "Manage the rounds" },
       { id: "timing", label: "Manual vs timed" },
       { id: "settings", label: "League settings" },
+      { id: "slack", label: "Connect to Slack" },
+      { id: "shame-post", label: "The Shame Post" },
     ],
   },
   {
@@ -623,6 +628,111 @@ export function HelpPage() {
             <Callout kind="warn" title="Deleting a league">
               The settings page also has a <strong>delete league</strong> option. It's
               permanent and removes the league for everyone, so it asks you to confirm.
+            </Callout>
+          </Section>
+
+          <Section id="slack" title="Connect your league to Slack (owners)">
+            <p>
+              Your league can post to a Slack channel through two bots. Each one is its
+              own small Slack app, so you can connect one, the other, or both:
+            </p>
+            <dl className="help-defs">
+              <dt>🎵 Music League Bot</dt>
+              <dd>
+                Announces the round: when submissions open, when listening starts, when
+                voting opens and when results are in (with the top three, or every
+                matchup's winner in head-to-head). After the final round it names the
+                champion. Before the reveal it never says who submitted what.
+              </dd>
+              <dt>🫵 The Shame Post</dt>
+              <dd>
+                Silly warnings as deadlines get close, naming whoever hasn't submitted or
+                voted yet. See <a href="#shame-post">The Shame Post</a>.
+              </dd>
+            </dl>
+            <h3>Set up a bot (do this once per bot)</h3>
+            <p>You need permission to add apps to your Slack workspace.</p>
+            <ol className="help-steps">
+              <li>
+                Open{" "}
+                <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer">api.slack.com/apps</a>{" "}
+                and choose <strong>Create New App → From a manifest</strong>.
+              </li>
+              <li>
+                Pick your workspace, then paste the bot's manifest:{" "}
+                <a href={`${MANIFESTS}/league-bot.manifest.yml`} target="_blank" rel="noreferrer">League Bot</a>{" "}
+                or{" "}
+                <a href={`${MANIFESTS}/shame-post.manifest.yml`} target="_blank" rel="noreferrer">Shame Post</a>.
+                Click <strong>Create</strong>. (Optional: give it an icon under{" "}
+                <strong>Basic Information → Display Information</strong>.)
+              </li>
+              <li>
+                Open <strong>Incoming Webhooks</strong> (it's already switched on), click{" "}
+                <strong>Add New Webhook to Workspace</strong>, pick the channel and click{" "}
+                <strong>Allow</strong>.
+              </li>
+              <li>
+                Copy the webhook URL. It starts with{" "}
+                <code>https://hooks.slack.com/services/</code>.
+              </li>
+              <li>
+                Here, open your league's <strong>⚙ Settings → Slack</strong>, paste the URL
+                into that bot's box and click <strong>Connect</strong>.
+              </li>
+              <li>
+                Click <strong>Send test message</strong> and check the channel. If Slack
+                refuses it, the reason shows under the button.
+              </li>
+            </ol>
+            <p>
+              Both bots can share a channel or use different ones. Once the League Bot is
+              connected, the <strong>Announce when…</strong> boxes switch each
+              announcement on or off.
+            </p>
+            <Callout kind="warn" title="The webhook URL is a password">
+              Anyone with the URL can post to your channel. We never show it again after
+              you connect, only a hint like <code>…/T0ABC/…wxyz</code>. If it leaks,
+              remove that webhook in Slack, create a new one and use{" "}
+              <strong>Replace URL</strong>.
+            </Callout>
+          </Section>
+
+          <Section id="shame-post" title="The Shame Post">
+            <p>
+              The Shame Post is the league's heckler. It names people who still owe a
+              song (while submitting) or a vote (while voting), and the jokes get more
+              dramatic as the deadline gets closer. It's silly, never mean. It never
+              mentions anyone's song or how they voted.
+            </p>
+            <dl className="help-defs">
+              <dt>When it posts</dt>
+              <dd>
+                In a <a href="#timing">timed</a> league it warns <strong>24, 6 and 1 hours</strong>{" "}
+                before each submission and voting deadline. The owner can pick other
+                times (48, 24, 12, 6, 3 or 1 hours) or turn the automatic warnings off
+                under <strong>Settings → Slack → Deadline warnings</strong>. Each warning
+                goes out once. If everyone's already in, it stays quiet.
+              </dd>
+              <dt>📣 Shame now</dt>
+              <dd>
+                In any league, the owner can press <strong>📣 Shame now</strong> in the
+                owner controls while a round is taking songs or votes. After it posts, it
+                rests for 6 hours for that phase, so nobody gets shamed twice in a row.
+              </dd>
+              <dt>Spare me</dt>
+              <dd>
+                Don't want to be named? Tick <strong>Spare me</strong> on the league page
+                (it shows up once the league's Shame Post is connected). You'll still be
+                counted, as a “mystery person”, but never named in the post. It only keeps
+                your name out of Slack: the league page still shows who has submitted
+                and voted, as it does for everyone.
+              </dd>
+            </dl>
+            <Callout kind="note" title="Why some head-to-head rounds get a count, not names">
+              In a small head-to-head round, knowing who hasn't voted can give away who's
+              playing whom. When the league page can't show who voted, the Shame Post
+              doesn't name anyone either. It says something like “2 mystery people
+              haven't voted” instead.
             </Callout>
           </Section>
 

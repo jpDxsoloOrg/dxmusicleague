@@ -421,3 +421,18 @@
   color: var(--text-muted);
   line-height: 1.5;
 }
+
+/* SLK-04: the owner's "Shame now" and a member's "Spare me" */
+.shame-now { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.shame-now .owner-error { flex-basis: auto; }
+.shame-spare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: -4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.shame-spare input { width: 16px; height: 16px; accent-color: var(--magenta); }

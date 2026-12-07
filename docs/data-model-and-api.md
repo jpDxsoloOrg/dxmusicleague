@@ -38,6 +38,8 @@ browse): a filtered `Scan` for the league META rows (`scanLeagues` in
 | Vote ballot | `ROUND#<roundId>` | `BALLOT#<voterId>` | `allocations{subId:pts}, downvotes{subId:n}, comments{subId:text}, castAt`; head-to-head: `picks{matchupId:subId}` with `allocations` empty |
 | Standing | `LEAGUE#<leagueId>` | `STANDING#<userId>` | `points` (running season total); `wins, losses, draws` (head-to-head record — absent on older rows, read as 0) |
 | Invite code | `INVITE#<code>` | `META` | `leagueId` |
+| Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02). `leagueBotEvents{roundOpen, listening, voting, results}` (SLK-03). `shamePostSettings{enabled, offsetsHours}`, `shameOptOuts` (string set of user ids) (SLK-04) |
+| Slack notice | `ROUND#<roundId>` | `NOTICE#<key>` | `status (pending/sent/failed), attempts, updatedAt, error`: the once-only claim for one Slack post, e.g. `leagueBot:voting` (SLK-03), `shamePost:voting:6h` or `shamePost:submitting:now` (SLK-04; the "now" notice is re-claimed once it is 6 hours old or failed) |
 
 `index4` = zero-padded round number (`ROUND#0001`) so rounds sort in order within the league
 partition.
@@ -314,7 +316,8 @@ head-to-head reveal below, with one in-place `points` increment per player inste
 A submitter's results are summed into one increment first (with `submissionsPerPlayer` > 1 one
 player has several, and a transaction can't touch a row twice; the 99-row cap counts players).
 Zero-point results bank nothing; negative totals (anti-votes) bank. Of two concurrent reveals
-(the owner's, or the timed auto-advance run by league reads, ballots and submissions) only the
+(the owner's, or the timed auto-advance run by league reads, ballots, submissions and the
+scheduled tick) only the
 one whose write lands banks; the loser re-reads the round strongly consistently and answers the
 same ranked list. A round where nobody scored is just the conditional round write. The payload
 is unchanged: the bare ranked array. **Pinned tally** (BUG-18): the claim also pins the per-song
@@ -439,6 +442,63 @@ player (`addStandingRecord`; `#w`/`#l`/`#d` name `wins`/`losses`/`draws`), so le
 durability (the row is kept, off the board — a locked season can't be rejoined), rematch
 reseeding and the league cascade delete cover it unchanged; rows written
 before head-to-head existed have no such attributes and read back as 0–0–0 (no migration).
+
+### Slack (SLK-02)
+
+Owner-only, every route including the read. A league connects up to two Slack apps through
+Incoming Webhook URLs: `leagueBot` (Music League Bot, round updates) and `shamePost` (The Shame
+Post, deadline warnings). A webhook URL is a secret, so it is stored on its own `SLACK#` item
+(never on the league row, so no league payload can carry it) and **no response ever includes
+it**. Every route answers `SlackStatus`:
+`{ leagueBot: { connected, hint?, connectedAt? }, shamePost: {…} }`, where `hint` looks like
+`…/T0ABC/…wxyz`.
+
+- `GET /leagues/{id}/slack`: the status.
+- `PUT /leagues/{id}/slack/{bot}` `{ webhookUrl }`: connect or replace. Only
+  `https://hooks.slack.com/services/T…/B…/…` is accepted (400 otherwise), so the server's
+  outbound post can't be pointed anywhere else.
+- `DELETE /leagues/{id}/slack/{bot}`: disconnect that bot. The other bot is untouched.
+- `POST /leagues/{id}/slack/{bot}/test`: post a test message. Answers 409 if the bot isn't
+  connected, and **502** with Slack's reason (e.g. `channel_is_archived`) if Slack refused it or
+  didn't answer within 3 s.
+
+- `PATCH /leagues/{id}/slack` `{ leagueBotEvents?: { roundOpen?, listening?, voting?, results? }, shamePost?: { enabled?, offsetsHours? } }`:
+  switch League Bot announcements on or off per event (all on by default), and set the Shame
+  Post's automatic warnings (on by default, at `[24, 6, 1]` hours). `offsetsHours` takes 1–5
+  whole hours between 1 and 168; anything else is a 400.
+
+Deleting the league deletes the `SLACK#` item too.
+
+**Round announcements (SLK-03).** When a round enters submitting, previewing, voting or
+revealed, the League Bot posts to its channel. That covers every path a phase change takes:
+the owner's PATCH and reveal, and the timed auto-advance (league reads, submissions, ballots,
+the scheduled tick). Each post happens **once**: the sender first claims the round's
+`NOTICE#leagueBot:<status>` item with a conditional create, so racing paths post once. It runs
+only after the change is written, and a Slack failure never fails or rolls back the request.
+A failure is recorded on the notice and retried by the scheduled tick (≥ 5 min later, at most
+3 attempts in all, and only while the round is still in that phase). An advance that crosses
+several phases at once announces only the phase it lands in. Before the reveal, messages name
+no songs, submitters or voters, and never head-to-head pairings. The results post names the
+top three songs (standard) or every matchup's outcome (head to head), and after the final round
+it names the champion. Links use the Lambda's `APP_URL` (the CloudFront site).
+
+**The Shame Post (SLK-04).** Deadline warnings on the second bot, naming who still owes
+songs (submitting) or a ballot (voting). Who gets named follows the who-voted panel: in a
+head-to-head round where the panel can't name voters (`votersNameable` false), the post gives
+only a count. Members who chose "Spare me" are counted, not named. No post goes out when
+nobody is late. The text comes from `backend/src/domain/shame.ts`: 64 templates, with the tone
+picked by the time left, mrkdwn escaped.
+
+- *Automatic (timed leagues).* The scheduled tick's `shamePostHook` posts once per offset
+  (`NOTICE#shamePost:<phase>:<h>h`). Only offsets that fall inside the phase count. If several
+  are due at once, only the most urgent posts, and nothing posts after the deadline.
+- `POST /rounds/{roundId}/shame`: the owner's "📣 Shame now", in any league →
+  `{ named: string[], anonymous }`. It answers 409 when the round isn't submitting or voting,
+  when the Shame Post isn't connected, when nobody is late, or when it posted for this phase
+  less than 6 hours ago (a failed attempt may be retried straight away). It answers 502 with
+  Slack's reason if the post fails.
+- `GET /leagues/{id}/shame/me` → `{ connected, spared }`, and `PUT` with `{ spared: boolean }`:
+  a member's own "Spare me". Members only, and it never reveals anyone else's choice.
 
 ### Music provider proxy
 

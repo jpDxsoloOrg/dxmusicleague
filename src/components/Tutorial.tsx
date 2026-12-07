@@ -26,7 +26,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   {
     title: "Join or create a league",
     body: "Go to Leagues to get started. Got an invite code from a friend? Enter it to join their league. Or create your own league and share your code with the group.",
-    hint: "A league is your group of players plus a set number of rounds.",
+    hint: "A league is your group of players plus a set number of rounds. Running one? You can connect it to Slack for round announcements and the Shame Post (see Help → Connect to Slack).",
   },
   {
     title: "Submit a song",

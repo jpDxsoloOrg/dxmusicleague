@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { data } from "../data";
 import type { RoundParticipation, VotableSubmission } from "../data";
+import type { MyShameStatus } from "../data/client";
 import type { League, Round, RoundStatus } from "../domain/types";
 import { h2hScheduleSet, leagueFormat } from "../domain/types";
 import { getProvider } from "../music";
@@ -233,6 +234,7 @@ export function RoundOverviewPage() {
           {isOwner && !finished && (
             <OwnerRoundControl league={league} currentRound={currentRound} onChange={reload} />
           )}
+          {isMember && !finished && <ShameSpareToggle leagueId={league.id} />}
 
           {/* Invite others. When a capped league is full it hides for members,
               but the owner keeps it — the cap only limits public claiming;
@@ -595,11 +597,87 @@ function OwnerRoundControl({
       {timed && !needsNewRound && status !== "draft" && (
         <span className="owner-hint">⏱ Auto-advances when the timer ends or everyone's done — or move it on now.</span>
       )}
+      {(status === "submitting" || status === "voting") && currentRound && (
+        <ShameNowButton leagueId={league.id} roundId={currentRound.id} />
+      )}
       {locksSeason && (
         <span className="owner-hint">🔒 Opening round 1 draws the schedule and closes the league to new players.</span>
       )}
       {error && <span className="owner-error">{error}</span>}
     </div>
+  );
+}
+
+/** The owner's "📣 Shame now" (SLK-04): the Shame Post names whoever still
+ *  owes songs or votes, right now. The server refuses (with a readable reason)
+ *  when Slack isn't connected, nobody is late, or it already went off lately. */
+function ShameNowButton({ leagueId, roundId }: { leagueId: string; roundId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const shame = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const { named, anonymous } = await data.shameNow(leagueId, roundId);
+      const count = named.length + anonymous;
+      setNote({ ok: true, text: `📣 Posted. ${count} straggler${count === 1 ? "" : "s"} shamed.` });
+    } catch (err) {
+      setNote({ ok: false, text: err instanceof Error ? err.message : "Couldn't reach the Shame Post." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="shame-now">
+      <button type="button" className="btn" disabled={busy} onClick={shame}>
+        {busy ? "Shaming…" : "📣 Shame now"}
+      </button>
+      {note && <span className={note.ok ? "owner-hint" : "owner-error"} role="status">{note.text}</span>}
+    </span>
+  );
+}
+
+/** A member's "Spare me" (SLK-04): shown only when the league's Shame Post is
+ *  connected. Spared members are still counted, never named. */
+function ShameSpareToggle({ leagueId }: { leagueId: string }) {
+  const [status, setStatus] = useState<MyShameStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    data.getMyShameStatus(leagueId).then(
+      (s) => live && setStatus(s),
+      () => live && setStatus(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [leagueId]);
+  if (!status?.connected) return null;
+  return (
+    <label className="shame-spare">
+      <input
+        type="checkbox"
+        checked={status.spared}
+        disabled={busy}
+        onChange={async (e) => {
+          const spared = e.target.checked;
+          setBusy(true);
+          setError(null);
+          try {
+            setStatus(await data.setShameSpared(leagueId, spared));
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Couldn't save that.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+      <span>
+        🫵 <strong>Spare me</strong> from the Shame Post. You'll be counted but not named.
+      </span>
+      {error && <span className="owner-error">{error}</span>}
+    </label>
   );
 }
 
