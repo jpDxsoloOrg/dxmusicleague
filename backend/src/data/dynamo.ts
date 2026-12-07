@@ -9,6 +9,7 @@
 //   Ballot        PK=ROUND#<roundId>  SK=BALLOT#<voterId>   (allocations; picks for H2H)
 //   Standing      PK=LEAGUE#<id>      SK=STANDING#<userId>  (points; wins/losses/draws for H2H)
 //   Invite        PK=INVITE#<code>    SK=META
+//   Slack         PK=SLACK#<leagueId> SK=CONFIG   (webhook URLs: secrets, never returned; SLK-02)
 //
 // Every Repository method is implemented here (handlers reach them only
 // through the port). dynamo.test.ts exercises the item mapping and the
@@ -31,6 +32,7 @@ import { leagueFormat } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
+import type { SlackBot, SlackConnection } from "../domain/slack.ts";
 import type { Repository } from "./repository.ts";
 
 const index4 = (n: number) => String(n).padStart(4, "0");
@@ -351,7 +353,11 @@ export class DynamoRepository implements Repository {
       for (const it of children.Items ?? []) keys.push({ PK: it.PK as string, SK: it.SK as string });
     }
 
-    // 3) The invite-code lookup row (separate partition).
+    // 3) The Slack webhooks (separate partition; SLK-02). Deleting a key
+    //    that doesn't exist is a no-op.
+    keys.push({ PK: `SLACK#${leagueId}`, SK: "CONFIG" });
+
+    // 4) The invite-code lookup row (separate partition).
     const inviteCode = (leagueItems.Items ?? []).find((it) => it.SK === "META")?.inviteCode as string | undefined;
     if (inviteCode) keys.push({ PK: `INVITE#${inviteCode.toUpperCase()}`, SK: "META" });
 
@@ -735,6 +741,41 @@ export class DynamoRepository implements Repository {
   async addStandingRecord(leagueId: string, userId: string, delta: StandingRecordDelta): Promise<void> {
     await this.doc.send(new UpdateCommand(this.standingRecordUpdate(leagueId, userId, delta)));
   }
+  // ---- Slack (SLK-02) ----
+  async getSlackConnection(leagueId: string): Promise<SlackConnection | undefined> {
+    const res = await this.doc.send(
+      new GetCommand({ TableName: this.tableName, Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" }, ConsistentRead: true }),
+    );
+    const it = res.Item;
+    if (!it) return undefined;
+    const conn: SlackConnection = { leagueId };
+    for (const bot of ["leagueBot", "shamePost"] as const) {
+      const hook = it[bot] as { webhookUrl?: unknown; connectedAt?: unknown } | undefined;
+      if (hook && typeof hook.webhookUrl === "string") {
+        conn[bot] = { webhookUrl: hook.webhookUrl, connectedAt: String(hook.connectedAt ?? "") };
+      }
+    }
+    return conn;
+  }
+  async setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void> {
+    // One UpdateItem per bot, so connecting one never overwrites the other.
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: webhookUrl
+          ? "SET #bot = :hook, entity = :e, leagueId = :lid"
+          : "REMOVE #bot SET entity = :e, leagueId = :lid",
+        ExpressionAttributeNames: { "#bot": bot },
+        ExpressionAttributeValues: {
+          ":e": "slack",
+          ":lid": leagueId,
+          ...(webhookUrl ? { ":hook": { webhookUrl, connectedAt: at } } : {}),
+        },
+      }),
+    );
+  }
+
   /** The W/L/D increment's UpdateItem — sent alone by addStandingRecord, and
    *  as one item of the head-to-head reveal's transaction. Same item and same
    *  atomic in-place increment as addStandingPoints: every counter created at

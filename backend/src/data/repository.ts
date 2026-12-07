@@ -7,6 +7,7 @@
 import type { Ballot, League, LeagueSettings, Round, Submission } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
+import type { SlackBot, SlackConnection } from "../domain/slack.ts";
 
 export interface Repository {
   // ---- Leagues ----
@@ -173,6 +174,16 @@ export interface Repository {
    *  per call — no read-modify-write, so concurrent reveals can't lose a
    *  result. Leaves `points` untouched, as addStandingPoints leaves W/L/D. */
   addStandingRecord(leagueId: string, userId: string, delta: StandingRecordDelta): Promise<void>;
+
+  // ---- Slack (SLK-02) ----
+  /** The league's Slack webhooks, or undefined when none is connected. The
+   *  URLs are secrets: only the Slack handlers read this, and nothing returns
+   *  it to a client. Its own item, never on the league row, so no league
+   *  payload can carry it. Removed with the league by `deleteLeague`. */
+  getSlackConnection(leagueId: string): Promise<SlackConnection | undefined>;
+  /** Set one bot's webhook (`webhookUrl`), or clear it (`null`). The other
+   *  bot's webhook is left as it is. */
+  setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void>;
 }
 
 /** Lightweight directory of display names — real impl reads from Cognito/profile

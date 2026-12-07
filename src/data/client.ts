@@ -16,6 +16,7 @@
 
 import type { League, LeagueSettings, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
+import type { SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import type {
   BrowseLeagueSummary,
   CreateLeagueInput,
@@ -113,4 +114,13 @@ export interface DataClient {
   getMatchups(roundId: string): Promise<RoundMatchups>;
   /** A revealed round's results, either format. */
   getResults(roundId: string): Promise<RoundResults>;
+
+  // ---- Slack (SLK-02; owner-only) ----
+  // Webhook URLs go in and never come back: every call resolves to the
+  // league's `SlackStatus` (connected + a short hint per bot).
+  getSlackStatus(leagueId: string): Promise<SlackStatus>;
+  connectSlackBot(leagueId: string, bot: SlackBot, webhookUrl: string): Promise<SlackStatus>;
+  disconnectSlackBot(leagueId: string, bot: SlackBot): Promise<SlackStatus>;
+  /** Post a test message through the bot. Rejects with Slack's reason. */
+  testSlackBot(leagueId: string, bot: SlackBot): Promise<void>;
 }

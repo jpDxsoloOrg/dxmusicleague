@@ -10,6 +10,8 @@
 import type { League, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings } from "./client";
+import type { SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
+import { SLACK_BOT_NAMES, isSlackBot, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
 import {
   advanceHeadToHeadRound,
   assertCanCreateHeadToHeadRound,
@@ -221,5 +223,45 @@ export class MockClient implements DataClient {
   async getResults(roundId: string): Promise<RoundResults> {
     if (isHeadToHeadRound(roundId)) return getHeadToHeadResults(roundId);
     return { format: "standard", results: getRoundResults(roundId) };
+  }
+
+  // ---- Slack (SLK-02) ----
+  // Same rules and messages as the API (owner-only, real webhook URLs only,
+  // URLs never returned), built from the same backend/src/domain/slack.ts.
+  // Nothing is ever sent: a test message is logged to the console.
+  private slack = new Map<string, SlackConnection>();
+
+  private slackOwner(leagueId: string, bot?: SlackBot | string): void {
+    const detail = getLeagueDetail(leagueId);
+    if (!detail) throw new Error("That league doesn't exist.");
+    if (detail.league.ownerId !== currentUser.id) throw new Error("Only the league owner can do that.");
+    if (bot !== undefined && !isSlackBot(bot)) throw new Error("Unknown Slack bot. Use leagueBot or shamePost.");
+  }
+  async getSlackStatus(leagueId: string): Promise<SlackStatus> {
+    this.slackOwner(leagueId);
+    return slackStatus(this.slack.get(leagueId));
+  }
+  async connectSlackBot(leagueId: string, bot: SlackBot, webhookUrl: string): Promise<SlackStatus> {
+    this.slackOwner(leagueId, bot);
+    const url = parseWebhookUrl(webhookUrl);
+    if (!url) {
+      throw new Error("That isn't a Slack webhook URL. It should look like https://hooks.slack.com/services/T…/B…/….");
+    }
+    const conn = this.slack.get(leagueId) ?? { leagueId };
+    conn[bot] = { webhookUrl: url, connectedAt: new Date().toISOString() };
+    this.slack.set(leagueId, conn);
+    return slackStatus(conn);
+  }
+  async disconnectSlackBot(leagueId: string, bot: SlackBot): Promise<SlackStatus> {
+    this.slackOwner(leagueId, bot);
+    const conn = this.slack.get(leagueId);
+    if (conn) delete conn[bot];
+    return slackStatus(conn);
+  }
+  async testSlackBot(leagueId: string, bot: SlackBot): Promise<void> {
+    this.slackOwner(leagueId, bot);
+    const hook = this.slack.get(leagueId)?.[bot];
+    if (!hook) throw new Error(`${SLACK_BOT_NAMES[bot]} isn't connected yet.`);
+    console.log(`[mock slack → ${SLACK_BOT_NAMES[bot]} …${hook.webhookUrl.slice(-4)}] test message`);
   }
 }

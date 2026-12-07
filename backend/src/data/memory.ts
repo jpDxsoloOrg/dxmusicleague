@@ -8,6 +8,7 @@ import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from ".
 import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import { roundSettled } from "../domain/matchups.ts";
+import type { SlackBot, SlackConnection } from "../domain/slack.ts";
 import type { Repository, UserDirectory } from "./repository.ts";
 import { headToHeadSeed } from "./seedHeadToHead.ts";
 
@@ -50,6 +51,7 @@ export class MemoryRepository implements Repository {
   // been written to it (points-only rows = standard/legacy), and getStandings
   // applies the same read-time zero defaults as DynamoRepository.
   private standings = new Map<string, StoredStanding>();
+  private slack = new Map<string, SlackConnection>(); // leagueId -> webhooks (SLK-02)
 
   /** `seed` loads the fixture leagues (local dev; handler tests pass false).
    *  `now` is the clock the seed is laid out from — its deadlines and
@@ -163,6 +165,7 @@ export class MemoryRepository implements Repository {
     for (const [code, lid] of this.invites.entries()) {
       if (lid === leagueId) this.invites.delete(code);
     }
+    this.slack.delete(leagueId);
     this.leagues.delete(leagueId);
   }
 
@@ -299,6 +302,18 @@ export class MemoryRepository implements Repository {
   async addStandingRecord(leagueId: string, userId: string, delta: StandingRecordDelta): Promise<void> {
     this.bankRecord(leagueId, userId, recordIncrements(delta)); // validated before touching the row
   }
+  // ---- Slack (SLK-02) ----
+  async getSlackConnection(leagueId: string): Promise<SlackConnection | undefined> {
+    const conn = this.slack.get(leagueId);
+    return conn ? structuredClone(conn) : undefined;
+  }
+  async setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void> {
+    const conn: SlackConnection = this.slack.get(leagueId) ?? { leagueId };
+    if (webhookUrl) conn[bot] = { webhookUrl, connectedAt: at };
+    else delete conn[bot];
+    this.slack.set(leagueId, conn);
+  }
+
   private bankRecord(leagueId: string, userId: string, inc: ReturnType<typeof recordIncrements>): void {
     const row = this.standingRow(leagueId, userId);
     row.wins = (row.wins ?? 0) + inc.wins;

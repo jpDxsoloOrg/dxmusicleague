@@ -5,6 +5,7 @@
 import type { League, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
 import { auth } from "../auth/config";
+import type { SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import { alreadyMemberLeagueId } from "../../backend/src/domain/errors.ts";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings } from "./client";
 import type {
@@ -157,6 +158,23 @@ export class ApiClient implements DataClient {
   }
   rematchLeague(leagueId: string): Promise<League> {
     return request<League>(`/leagues/${enc(leagueId)}/rematch`, { method: "POST" });
+  }
+
+  // ---- Slack (SLK-02) ----
+  getSlackStatus(leagueId: string): Promise<SlackStatus> {
+    return request<SlackStatus>(`/leagues/${enc(leagueId)}/slack`);
+  }
+  connectSlackBot(leagueId: string, bot: SlackBot, webhookUrl: string): Promise<SlackStatus> {
+    return request<SlackStatus>(`/leagues/${enc(leagueId)}/slack/${enc(bot)}`, {
+      method: "PUT",
+      body: JSON.stringify({ webhookUrl }),
+    });
+  }
+  disconnectSlackBot(leagueId: string, bot: SlackBot): Promise<SlackStatus> {
+    return request<SlackStatus>(`/leagues/${enc(leagueId)}/slack/${enc(bot)}`, { method: "DELETE" });
+  }
+  async testSlackBot(leagueId: string, bot: SlackBot): Promise<void> {
+    await request(`/leagues/${enc(leagueId)}/slack/${enc(bot)}/test`, { method: "POST" });
   }
 
   // ---- Rounds (owner) ----

@@ -38,6 +38,7 @@ browse): a filtered `Scan` for the league META rows (`scanLeagues` in
 | Vote ballot | `ROUND#<roundId>` | `BALLOT#<voterId>` | `allocations{subId:pts}, downvotes{subId:n}, comments{subId:text}, castAt`; head-to-head: `picks{matchupId:subId}` with `allocations` empty |
 | Standing | `LEAGUE#<leagueId>` | `STANDING#<userId>` | `points` (running season total); `wins, losses, draws` (head-to-head record — absent on older rows, read as 0) |
 | Invite code | `INVITE#<code>` | `META` | `leagueId` |
+| Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02) |
 
 `index4` = zero-padded round number (`ROUND#0001`) so rounds sort in order within the league
 partition.
@@ -440,6 +441,27 @@ player (`addStandingRecord`; `#w`/`#l`/`#d` name `wins`/`losses`/`draws`), so le
 durability (the row is kept, off the board — a locked season can't be rejoined), rematch
 reseeding and the league cascade delete cover it unchanged; rows written
 before head-to-head existed have no such attributes and read back as 0–0–0 (no migration).
+
+### Slack (SLK-02)
+
+Owner-only, every route including the read. A league connects up to two Slack apps through
+Incoming Webhook URLs: `leagueBot` (Music League Bot, round updates) and `shamePost` (The Shame
+Post, deadline warnings). A webhook URL is a secret, so it is stored on its own `SLACK#` item
+(never on the league row, so no league payload can carry it) and **no response ever includes
+it**. Every route answers `SlackStatus`:
+`{ leagueBot: { connected, hint?, connectedAt? }, shamePost: {…} }`, where `hint` looks like
+`…/T0ABC/…wxyz`.
+
+- `GET /leagues/{id}/slack`: the status.
+- `PUT /leagues/{id}/slack/{bot}` `{ webhookUrl }`: connect or replace. Only
+  `https://hooks.slack.com/services/T…/B…/…` is accepted (400 otherwise), so the server's
+  outbound post can't be pointed anywhere else.
+- `DELETE /leagues/{id}/slack/{bot}`: disconnect that bot. The other bot is untouched.
+- `POST /leagues/{id}/slack/{bot}/test`: post a test message. Answers 409 if the bot isn't
+  connected, and **502** with Slack's reason (e.g. `channel_is_archived`) if Slack refused it or
+  didn't answer within 3 s.
+
+Deleting the league deletes the `SLACK#` item too.
 
 ### Music provider proxy
 

@@ -11,11 +11,13 @@ import { createServer } from "node:http";
 import { ApiError, errorBody } from "../domain/errors.ts";
 import { MemoryRepository, MemoryUserDirectory } from "../data/memory.ts";
 import { buildRoutes, matchRoute } from "./routes.ts";
+import { consoleSlackTransport } from "../slack/transport.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DEFAULT_DEV_USER = "u-me";
 
-const deps = { repo: new MemoryRepository(), users: new MemoryUserDirectory() };
+// Slack posts are printed, not sent (SLK-02).
+const deps = { repo: new MemoryRepository(), users: new MemoryUserDirectory(), slack: consoleSlackTransport };
 const routes = buildRoutes(deps);
 
 function readBody(req: import("node:http").IncomingMessage): Promise<unknown> {
@@ -40,7 +42,7 @@ const server = createServer(async (req, res) => {
 
   // CORS so the Vite dev server (a different port) can call us.
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-dev-user");
   if (req.method === "OPTIONS") {
     res.writeHead(204).end();

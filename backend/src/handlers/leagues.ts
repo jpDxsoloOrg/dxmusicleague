@@ -12,6 +12,7 @@ import { SEASON_LOCKED_MESSAGE, seasonJoinRefusal, seasonLocked } from "../domai
 import type { RandomInt } from "../domain/freeze.ts";
 import { ballotAuthorVisible, memberSongCount, membersWithAllSongs, membersWithBallot, membersWithSong, votingPanelNames } from "../domain/matchups.ts";
 import type { Repository, UserDirectory } from "../data/repository.ts";
+import type { SlackTransport } from "../slack/transport.ts";
 import { autoAdvanceRound } from "./progression.ts";
 import { loadVotingTurnout } from "./matchups.ts";
 
@@ -23,6 +24,10 @@ export interface Deps {
    *  production, where rounds.ts falls back to node:crypto's `randomInt`;
    *  tests inject a seeded generator. */
   randomInt?: RandomInt;
+  /** Outbound Slack posts (SLK-02). Unset → the real HTTPS transport
+   *  (`slackTransport` in slack/transport.ts); the local dev server logs to the
+   *  console and tests inject a recording fake. */
+  slack?: SlackTransport;
 }
 
 // ---- view models (mirror src/data/mock.ts) ----
@@ -779,7 +784,7 @@ export async function regenerateInvite(deps: Deps, caller: string, leagueId: str
 }
 
 /** Load a league and assert the caller owns it. */
-async function ownedLeague(deps: Deps, caller: string, leagueId: string): Promise<League> {
+export async function ownedLeague(deps: Deps, caller: string, leagueId: string): Promise<League> {
   const league = await deps.repo.getLeague(leagueId);
   if (!league) throw notFound("That league doesn't exist.");
   if (league.ownerId !== caller) throw forbidden("Only the league owner can do that.");

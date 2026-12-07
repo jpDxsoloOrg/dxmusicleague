@@ -126,5 +126,6 @@ head-to-head design notes are in
 | `src/http/routes.ts` | Transport-agnostic route table + matcher |
 | `src/http/local-server.ts` | Local dev adapter (Node http, mock store) |
 | `src/http/lambda.ts` | Production adapter (API Gateway proxy → Dynamo) |
+| `src/slack/transport.ts` | Outbound Slack posts (HTTPS webhook, console for local dev, recording fake for tests) |
 | `src/http/tick.ts` | Scheduled-tick Lambda (EventBridge → `handlers/tick.ts`): advances timed rounds on time |
 | `infra/` | CDK app + stack |

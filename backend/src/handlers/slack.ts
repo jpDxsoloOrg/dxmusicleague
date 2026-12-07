@@ -1,0 +1,81 @@
+// Slack connection (SLK-02): an owner connects, tests and disconnects each of
+// the league's two Slack bots. Owner-only, all of it, including reading the
+// status. Webhook URLs go in and never come out: every response is a
+// `SlackStatus` (connected + a short hint), built by `slackStatus`.
+
+import { ApiError, badRequest, conflict } from "../domain/errors.ts";
+import type { SlackBot, SlackMessage, SlackStatus } from "../domain/slack.ts";
+import { SLACK_BOT_NAMES, isSlackBot, parseWebhookUrl, slackStatus } from "../domain/slack.ts";
+import type { League } from "../domain/types.ts";
+import type { Deps } from "./leagues.ts";
+import { ownedLeague } from "./leagues.ts";
+import { SlackPostError, slackTransport } from "../slack/transport.ts";
+
+function asBot(raw: string | undefined): SlackBot {
+  if (!isSlackBot(raw)) throw badRequest("Unknown Slack bot. Use leagueBot or shamePost.");
+  return raw;
+}
+
+export async function getSlackStatus(deps: Deps, caller: string, leagueId: string): Promise<SlackStatus> {
+  await ownedLeague(deps, caller, leagueId);
+  return slackStatus(await deps.repo.getSlackConnection(leagueId));
+}
+
+export async function connectSlackBot(
+  deps: Deps,
+  caller: string,
+  leagueId: string,
+  rawBot: string | undefined,
+  rawUrl: unknown,
+): Promise<SlackStatus> {
+  const bot = asBot(rawBot);
+  await ownedLeague(deps, caller, leagueId);
+  const webhookUrl = parseWebhookUrl(rawUrl);
+  if (!webhookUrl) {
+    throw badRequest("That isn't a Slack webhook URL. It should look like https://hooks.slack.com/services/T…/B…/….");
+  }
+  await deps.repo.setSlackWebhook(leagueId, bot, webhookUrl, new Date().toISOString());
+  return slackStatus(await deps.repo.getSlackConnection(leagueId));
+}
+
+export async function disconnectSlackBot(
+  deps: Deps,
+  caller: string,
+  leagueId: string,
+  rawBot: string | undefined,
+): Promise<SlackStatus> {
+  const bot = asBot(rawBot);
+  await ownedLeague(deps, caller, leagueId);
+  await deps.repo.setSlackWebhook(leagueId, bot, null, new Date().toISOString());
+  return slackStatus(await deps.repo.getSlackConnection(leagueId));
+}
+
+export function testMessage(bot: SlackBot, league: League): SlackMessage {
+  const text =
+    bot === "leagueBot"
+      ? `🎵 ${SLACK_BOT_NAMES.leagueBot} is connected to "${league.name}". Round updates will show up here.`
+      : `🫵 ${SLACK_BOT_NAMES.shamePost} is now watching "${league.name}". Miss a deadline and everyone will know. This was only a test. Next time it won't be.`;
+  return { text };
+}
+
+/** Post a test message through one bot. Unlike announcements, a failure is
+ *  the point of the button, so it comes back to the owner as a 502 with
+ *  Slack's reason. */
+export async function testSlackBot(
+  deps: Deps,
+  caller: string,
+  leagueId: string,
+  rawBot: string | undefined,
+): Promise<{ ok: true }> {
+  const bot = asBot(rawBot);
+  const league = await ownedLeague(deps, caller, leagueId);
+  const hook = (await deps.repo.getSlackConnection(leagueId))?.[bot];
+  if (!hook) throw conflict(`${SLACK_BOT_NAMES[bot]} isn't connected yet.`);
+  try {
+    await slackTransport(deps).post(hook.webhookUrl, testMessage(bot, league));
+  } catch (err) {
+    const reason = err instanceof SlackPostError ? err.message : "Couldn't reach Slack.";
+    throw new ApiError(502, reason);
+  }
+  return { ok: true };
+}

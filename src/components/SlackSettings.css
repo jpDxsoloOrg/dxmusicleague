@@ -1,0 +1,56 @@
+/* League settings → Slack (SLK-02). Sits inside a .settings-card. */
+
+.slack-bot { padding-bottom: 14px; border-top: 1px solid var(--border); }
+.slack-bot:first-of-type { border-top: none; }
+.slack-bot-head { border-top: none; }
+
+.slack-pill {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.slack-pill-on {
+  color: var(--status-revealed);
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.slack-connected { display: flex; flex-direction: column; gap: 10px; }
+.slack-hint {
+  align-self: flex-start;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: var(--text-muted);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+}
+
+.slack-form { display: flex; flex-direction: column; gap: 10px; }
+.slack-url-input { width: 100%; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+
+.slack-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.slack-actions .btn { padding: 8px 14px; font-size: 13px; }
+
+.slack-msg { display: block; margin-top: 10px; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 640px) {
+  .slack-actions .btn { flex: 1 1 auto; justify-content: center; }
+}
