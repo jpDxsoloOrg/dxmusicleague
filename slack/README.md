@@ -32,8 +32,8 @@ and voting deadline. You can change the times, or turn the warnings off, under
 **Settings → Slack → Deadline warnings**. It names only the people who are late. When everyone
 is in, it stays quiet. In a head-to-head round where the app can't say who voted, it gives a
 count instead of names. The owner can also press **📣 Shame now** on the league page, at most
-once per phase every 6 hours. Members can tick **Spare me** on the league page, and are then
-counted but never named.
+then not again for that phase for 6 hours. Members can tick **Spare me** on the league page, and are then
+counted but never named in the post.
 
 ## Keep the URL secret
 

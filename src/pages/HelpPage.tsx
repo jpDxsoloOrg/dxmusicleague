@@ -716,15 +716,16 @@ export function HelpPage() {
               <dt>📣 Shame now</dt>
               <dd>
                 In any league, the owner can press <strong>📣 Shame now</strong> in the
-                owner controls while a round is taking songs or votes. It works once per
-                phase every 6 hours, so nobody gets shamed twice in a row.
+                owner controls while a round is taking songs or votes. After it posts, it
+                rests for 6 hours for that phase, so nobody gets shamed twice in a row.
               </dd>
               <dt>Spare me</dt>
               <dd>
                 Don't want to be named? Tick <strong>Spare me</strong> on the league page
                 (it shows up once the league's Shame Post is connected). You'll still be
-                counted, as a “mystery person”, but never named. Nobody else can see
-                who chose it.
+                counted, as a “mystery person”, but never named in the post. It only keeps
+                your name out of Slack: the league page still shows who has submitted
+                and voted, as it does for everyone.
               </dd>
             </dl>
             <Callout kind="note" title="Why some head-to-head rounds get a count, not names">
