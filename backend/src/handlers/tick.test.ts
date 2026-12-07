@@ -2,7 +2,8 @@
 // advances a timed round whose deadline has passed (cascading to a banked
 // reveal), leaves manual leagues and not-yet-due rounds alone, banks a round
 // once when a tick races a league read, keeps going when one league fails,
-// and runs hooks per active round without letting a failing hook stop it.
+// and runs hooks on every league's latest round (manual and finished ones
+// too) without letting a failing hook stop it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -120,12 +121,13 @@ test("a round that isn't due is left alone, and a second tick changes nothing", 
   assert.equal(summary.roundsChecked, 1);
 });
 
-test("manual leagues are skipped, even with deadlines in the past", async () => {
+test("manual leagues never advance, even with deadlines in the past", async () => {
   const f = await league(new MemoryRepository(false), "Manual", "manual", false);
   await expire(f, ["submissionDeadline", "previewDeadline", "voteDeadline"]);
   const summary = await runTick(f.deps);
   assert.equal(await statusOf(f), "submitting");
-  assert.equal(summary.leaguesChecked, 0);
+  assert.equal(summary.leaguesChecked, 1);
+  assert.equal(summary.roundsChecked, 0);
   assert.deepEqual(summary.advanced, []);
 });
 
@@ -203,4 +205,22 @@ test("hooks run once per active round after the advance, and a failing hook does
   assert.deepEqual(seen, [{ hook: "record", status: "voting", from: "previewing", at: now.toISOString() }]);
   assert.deepEqual(summary.errors, [{ leagueId: f.leagueId, stage: "hook:boom", message: "slack down" }]);
   assert.equal(await statusOf(f), "voting", "the advance landed regardless of the hook");
+});
+
+test("hooks also see manual leagues and finished rounds, without advancing them", async () => {
+  const repo = new MemoryRepository(false);
+  const manual = await league(repo, "Manual", "manual", false);
+  await expire(manual, ["submissionDeadline"]);
+  const deps: Deps = { repo, users: new MemoryUserDirectory() };
+  const draft = await createLeague(deps, OWNER, { name: "Draft", musicProvider: "mock", roundCount: 3 });
+  await createRound(deps, OWNER, draft.id, { theme: "Not open yet" });
+
+  const seen: string[] = [];
+  const hooks: TickHook[] = [
+    { name: "record", run: async (_deps, lg, round, ctx) => { seen.push(`${lg.name}:${ctx.from}->${round.status}`); } },
+  ];
+  const summary = await runTick(deps, { hooks });
+  assert.deepEqual(seen.sort(), ["Draft:draft->draft", "Manual:submitting->submitting"]);
+  assert.equal(summary.roundsChecked, 0);
+  assert.equal(await statusOf(manual), "submitting");
 });

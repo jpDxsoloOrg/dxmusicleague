@@ -22,15 +22,20 @@
 // cases with no deadline at all: a head-to-head round where departures mid-
 // voting leave nobody who can vote reveals on the next run.
 //
-// Finding the rounds: a filtered Scan of league META rows (`getAllLeagues`,
-// the same read the spectator browse list uses), then one query per TIMED
-// league. At beta scale (tens of leagues) that's a handful of reads every
-// 10 minutes. If leagues grow into the thousands, add a sparse GSI keyed on
-// the active round's next deadline and query only what's due.
+// Finding the rounds: `getAllLeagues` (the same read the spectator browse
+// list uses), then one rounds query per league. That read is a filtered Scan,
+// so DynamoDB reads (and bills) the WHOLE table, every submission, ballot and
+// notice item, to return the league META rows. At beta scale that's a few
+// hundred KB every 10 minutes and costs pennies. As the table grows, add a
+// sparse GSI keyed on the active round's next deadline and query only what's
+// due.
 //
-// `hooks` is how later features ride the tick: SLK-04's Shame Post checks
-// each active round's upcoming deadlines here. A hook that throws is logged
-// in the summary and never stops the advance or the other leagues.
+// `hooks` is how later features ride the tick. They see every league's
+// latest round, manual leagues and finished rounds included, and pick what
+// they care about themselves: SLK-03 retries failed Slack posts (a results
+// post lands on a revealed round), SLK-04's Shame Post checks timed
+// deadlines. A hook that throws is logged in the summary and never stops the
+// advance or the other leagues.
 
 import type { League, Round, RoundStatus } from "../domain/types.ts";
 import type { Deps } from "./leagues.ts";
@@ -40,10 +45,10 @@ import { autoAdvanceRound } from "./progression.ts";
 /** Round phases a timed league advances out of. */
 const ACTIVE: ReadonlySet<RoundStatus> = new Set(["submitting", "previewing", "voting"]);
 
-/** Work a later feature does on every tick, per active round, after the
- *  advance. `round` is the round as it stands after this tick's advance. If it
- *  was just revealed it is still passed, with `from` telling the hook where it
- *  came from. */
+/** Work a later feature does on every tick, per league, after the advance.
+ *  `round` is the league's latest round as it stands after this tick's
+ *  advance, in any status and in manual leagues too; `from` is its status
+ *  before the advance (the same as `round.status` when nothing moved). */
 export interface TickHook {
   name: string;
   run(deps: Deps, league: League, round: Round, ctx: { from: RoundStatus; now: Date }): Promise<void>;
@@ -64,9 +69,9 @@ export interface TickError {
 }
 
 export interface TickSummary {
-  /** Timed leagues looked at (manual leagues are skipped before any read). */
+  /** Leagues looked at. */
   leaguesChecked: number;
-  /** Of those, leagues whose latest round was in an active phase. */
+  /** Timed leagues whose latest round was in a phase that can advance. */
   roundsChecked: number;
   advanced: TickAdvance[];
   errors: TickError[];
@@ -84,7 +89,7 @@ const isTimed = (league: League): boolean => league.progression === "timed" && B
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** One tick: advance every timed league's active round that is due, then run
- *  the hooks. Leagues are handled one at a time (bounded DynamoDB load). One
+ *  the hooks on every league's latest round. Leagues are handled one at a time (bounded DynamoDB load). One
  *  league failing is recorded in `errors` and the rest carry on. */
 export async function runTick(deps: Deps, opts: TickOptions = {}): Promise<TickSummary> {
   const started = Date.now();
@@ -92,19 +97,22 @@ export async function runTick(deps: Deps, opts: TickOptions = {}): Promise<TickS
   const hooks = opts.hooks ?? [];
   const summary: TickSummary = { leaguesChecked: 0, roundsChecked: 0, advanced: [], errors: [], durationMs: 0 };
 
-  const leagues = (await deps.repo.getAllLeagues()).filter(isTimed);
+  const leagues = await deps.repo.getAllLeagues();
   for (const league of leagues) {
     summary.leaguesChecked++;
     let round: Round | undefined;
     let from: RoundStatus;
     try {
       const current = latestRound(await deps.repo.getRoundsForLeague(league.id));
-      if (!current || !ACTIVE.has(current.status)) continue;
-      summary.roundsChecked++;
+      if (!current) continue;
       from = current.status;
-      round = await autoAdvanceRound(deps, league, current);
-      if (round && round.status !== from) {
-        summary.advanced.push({ leagueId: league.id, roundId: round.id, from, to: round.status });
+      round = current;
+      if (isTimed(league) && ACTIVE.has(current.status)) {
+        summary.roundsChecked++;
+        round = await autoAdvanceRound(deps, league, current);
+        if (round && round.status !== from) {
+          summary.advanced.push({ leagueId: league.id, roundId: round.id, from, to: round.status });
+        }
       }
     } catch (err) {
       summary.errors.push({ leagueId: league.id, stage: "advance", message: messageOf(err) });
