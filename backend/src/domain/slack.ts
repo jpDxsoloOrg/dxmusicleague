@@ -32,6 +32,26 @@ export interface SlackConnection {
   leagueId: string;
   leagueBot?: SlackWebhook;
   shamePost?: SlackWebhook;
+  /** Which round events the League Bot announces (SLK-03). Absent keys are on. */
+  leagueBotEvents?: Partial<LeagueBotEvents>;
+}
+
+/** The round events the League Bot can announce (SLK-03). All on by default. */
+export interface LeagueBotEvents {
+  /** A round opens for submissions. */
+  roundOpen: boolean;
+  /** Submissions close and listening starts. */
+  listening: boolean;
+  /** Voting opens. */
+  voting: boolean;
+  /** A round's results are revealed (and, after the final round, the season wrap-up). */
+  results: boolean;
+}
+export const LEAGUE_BOT_EVENTS = ["roundOpen", "listening", "voting", "results"] as const satisfies ReadonlyArray<keyof LeagueBotEvents>;
+export const DEFAULT_LEAGUE_BOT_EVENTS: LeagueBotEvents = { roundOpen: true, listening: true, voting: true, results: true };
+
+export function leagueBotEvents(conn: SlackConnection | undefined): LeagueBotEvents {
+  return { ...DEFAULT_LEAGUE_BOT_EVENTS, ...conn?.leagueBotEvents };
 }
 
 /** What a client sees about one bot. Never the URL. */
@@ -43,7 +63,7 @@ export interface SlackBotStatus {
   connectedAt?: string;
 }
 
-export type SlackStatus = Record<SlackBot, SlackBotStatus>;
+export type SlackStatus = Record<SlackBot, SlackBotStatus> & { leagueBotEvents: LeagueBotEvents };
 
 // https://hooks.slack.com/services/T…/B…/secret — the only shape accepted, so a
 // stored URL can never point the server's outbound post anywhere but Slack.
@@ -64,7 +84,7 @@ export function webhookHint(url: string): string {
 export function slackStatus(conn: SlackConnection | undefined): SlackStatus {
   const one = (hook: SlackWebhook | undefined): SlackBotStatus =>
     hook ? { connected: true, hint: webhookHint(hook.webhookUrl), connectedAt: hook.connectedAt } : { connected: false };
-  return { leagueBot: one(conn?.leagueBot), shamePost: one(conn?.shamePost) };
+  return { leagueBot: one(conn?.leagueBot), shamePost: one(conn?.shamePost), leagueBotEvents: leagueBotEvents(conn) };
 }
 
 /** A Slack message: plain-text fallback plus optional Block Kit blocks. */
@@ -72,6 +92,20 @@ export interface SlackMessage {
   text: string;
   blocks?: unknown[];
 }
+
+/** A once-only Slack post's record (SLK-03/04), one per round and key (e.g.
+ *  `leagueBot:voting`). Whoever creates it is the one sender; a post that
+ *  failed is retried by the scheduled tick, at most `MAX_NOTICE_ATTEMPTS`
+ *  times in all. Server-only. */
+export interface SlackNotice {
+  roundId: string;
+  key: string;
+  status: "pending" | "sent" | "failed";
+  attempts: number;
+  updatedAt: string;
+  error?: string;
+}
+export const MAX_NOTICE_ATTEMPTS = 3;
 
 /** Escape user text for Slack mrkdwn: `&`, `<` and `>` are control
  *  characters, so an unescaped `<!channel>` in a league name would ping the

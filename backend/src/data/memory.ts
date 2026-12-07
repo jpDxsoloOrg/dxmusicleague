@@ -8,7 +8,7 @@ import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from ".
 import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import { roundSettled } from "../domain/matchups.ts";
-import type { SlackBot, SlackConnection } from "../domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
 import type { Repository, UserDirectory } from "./repository.ts";
 import { headToHeadSeed } from "./seedHeadToHead.ts";
 
@@ -52,6 +52,7 @@ export class MemoryRepository implements Repository {
   // applies the same read-time zero defaults as DynamoRepository.
   private standings = new Map<string, StoredStanding>();
   private slack = new Map<string, SlackConnection>(); // leagueId -> webhooks (SLK-02)
+  private notices = new Map<string, SlackNotice>(); // `${roundId}/${key}` (SLK-03)
 
   /** `seed` loads the fixture leagues (local dev; handler tests pass false).
    *  `now` is the clock the seed is laid out from — its deadlines and
@@ -158,6 +159,9 @@ export class MemoryRepository implements Repository {
     }
     for (const key of this.ballots.keys()) {
       if (roundSet.has(key.split("/")[0]!)) this.ballots.delete(key);
+    }
+    for (const key of this.notices.keys()) {
+      if (roundSet.has(key.split("/")[0]!)) this.notices.delete(key);
     }
     for (const key of this.standings.keys()) {
       if (key.startsWith(`${leagueId}/`)) this.standings.delete(key);
@@ -312,6 +316,35 @@ export class MemoryRepository implements Repository {
     if (webhookUrl) conn[bot] = { webhookUrl, connectedAt: at };
     else delete conn[bot];
     this.slack.set(leagueId, conn);
+  }
+  async setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void> {
+    const conn: SlackConnection = this.slack.get(leagueId) ?? { leagueId };
+    conn.leagueBotEvents = { ...events };
+    this.slack.set(leagueId, conn);
+  }
+  async claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean> {
+    const id = `${roundId}/${key}`;
+    if (this.notices.has(id)) return false;
+    this.notices.set(id, { roundId, key, status: "pending", attempts: 1, updatedAt: at });
+    return true;
+  }
+  async retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean> {
+    const n = this.notices.get(`${roundId}/${key}`);
+    if (!n || n.status !== "failed" || n.attempts !== attempts) return false;
+    Object.assign(n, { status: "pending", attempts: attempts + 1, updatedAt: at });
+    delete n.error;
+    return true;
+  }
+  async finishSlackNotice(roundId: string, key: string, outcome: "sent" | "failed", at: string, error?: string): Promise<void> {
+    const n = this.notices.get(`${roundId}/${key}`);
+    if (!n) return;
+    Object.assign(n, { status: outcome, updatedAt: at });
+    if (error) n.error = error;
+    else delete n.error;
+  }
+  async getSlackNotice(roundId: string, key: string): Promise<SlackNotice | undefined> {
+    const n = this.notices.get(`${roundId}/${key}`);
+    return n ? { ...n } : undefined;
   }
 
   private bankRecord(leagueId: string, userId: string, inc: ReturnType<typeof recordIncrements>): void {

@@ -38,7 +38,8 @@ browse): a filtered `Scan` for the league META rows (`scanLeagues` in
 | Vote ballot | `ROUND#<roundId>` | `BALLOT#<voterId>` | `allocations{subId:pts}, downvotes{subId:n}, comments{subId:text}, castAt`; head-to-head: `picks{matchupId:subId}` with `allocations` empty |
 | Standing | `LEAGUE#<leagueId>` | `STANDING#<userId>` | `points` (running season total); `wins, losses, draws` (head-to-head record — absent on older rows, read as 0) |
 | Invite code | `INVITE#<code>` | `META` | `leagueId` |
-| Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02) |
+| Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02). `leagueBotEvents{roundOpen, listening, voting, results}` (SLK-03) |
+| Slack notice | `ROUND#<roundId>` | `NOTICE#<key>` | `status (pending/sent/failed), attempts, updatedAt, error`: the once-only claim for one Slack post, e.g. `leagueBot:voting` (SLK-03) |
 
 `index4` = zero-padded round number (`ROUND#0001`) so rounds sort in order within the league
 partition.
@@ -461,7 +462,23 @@ it**. Every route answers `SlackStatus`:
   connected, and **502** with Slack's reason (e.g. `channel_is_archived`) if Slack refused it or
   didn't answer within 3 s.
 
+- `PATCH /leagues/{id}/slack` `{ leagueBotEvents: { roundOpen?, listening?, voting?, results? } }`:
+  switch League Bot announcements on or off per event (all on by default). Only booleans are accepted.
+
 Deleting the league deletes the `SLACK#` item too.
+
+**Round announcements (SLK-03).** When a round enters submitting, previewing, voting or
+revealed, the League Bot posts to its channel. That covers every path a phase change takes:
+the owner's PATCH and reveal, and the timed auto-advance (league reads, submissions, ballots,
+the scheduled tick). Each post happens **once**: the sender first claims the round's
+`NOTICE#leagueBot:<status>` item with a conditional create, so racing paths post once. It runs
+only after the change is written, and a Slack failure never fails or rolls back the request.
+A failure is recorded on the notice and retried by the scheduled tick (≥ 5 min later, at most
+3 attempts in all, and only while the round is still in that phase). An advance that crosses
+several phases at once announces only the phase it lands in. Before the reveal, messages name
+no songs, submitters or voters, and never head-to-head pairings. The results post names the
+top three songs (standard) or every matchup's outcome (head to head), and after the final round
+it names the champion. Links use the Lambda's `APP_URL` (the CloudFront site).
 
 ### Music provider proxy
 

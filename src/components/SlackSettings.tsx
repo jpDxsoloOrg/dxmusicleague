@@ -1,13 +1,20 @@
 import { useEffect, useState } from "react";
 import { data } from "../data";
-import type { SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
-import { SLACK_BOTS, SLACK_BOT_NAMES } from "../../backend/src/domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
+import { LEAGUE_BOT_EVENTS, SLACK_BOTS, SLACK_BOT_NAMES } from "../../backend/src/domain/slack.ts";
 import "./SlackSettings.css";
 
 // League settings → Slack (SLK-02). The owner connects each of the league's
 // two Slack bots by pasting the bot's Incoming Webhook URL, can send a test
 // message, and can disconnect it. The URL is write-only: the server never
 // sends it back, so a connected bot shows only a short hint ("…/T0ABC/…wxyz").
+
+const EVENT_LABELS: Record<keyof LeagueBotEvents, string> = {
+  roundOpen: "Round opens",
+  listening: "Listening starts",
+  voting: "Voting opens",
+  results: "Results are in",
+};
 
 const BOT_COPY: Record<SlackBot, { emoji: string; blurb: string }> = {
   leagueBot: {
@@ -137,6 +144,29 @@ function SlackBotRow({
             </button>
           </div>
         </div>
+      )}
+
+      {bot === "leagueBot" && mine.connected && !editing && (
+        <fieldset className="slack-events">
+          <legend className="setting-label slack-events-legend">Announce when…</legend>
+          {LEAGUE_BOT_EVENTS.map((ev) => (
+            <label key={ev} className="slack-event">
+              <input
+                type="checkbox"
+                checked={status.leagueBotEvents[ev]}
+                disabled={busy !== null}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  void run("connect", async () => {
+                    onStatus(await data.updateLeagueBotEvents(leagueId, { [ev]: on }));
+                    return null;
+                  });
+                }}
+              />
+              {EVENT_LABELS[ev]}
+            </label>
+          ))}
+        </fieldset>
       )}
 
       {showForm && (

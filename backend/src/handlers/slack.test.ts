@@ -57,6 +57,7 @@ test("connect, test and disconnect each bot independently", async () => {
   assert.deepEqual(await getSlackStatus(f.deps, OWNER, f.leagueId), {
     leagueBot: { connected: false },
     shamePost: { connected: false },
+    leagueBotEvents: { roundOpen: true, listening: true, voting: true, results: true },
   });
 
   const afterBot = await connectSlackBot(f.deps, OWNER, f.leagueId, "leagueBot", BOT_URL);

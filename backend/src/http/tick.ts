@@ -10,6 +10,7 @@
 import { DynamoRepository } from "../data/dynamo.ts";
 import { CognitoUserDirectory } from "../data/users.ts";
 import { runTick } from "../handlers/tick.ts";
+import { slackRetryHook } from "../handlers/announce.ts";
 import type { TickSummary } from "../handlers/tick.ts";
 
 // Built once per cold start and reused across invocations.
@@ -19,7 +20,7 @@ const deps = {
 };
 
 export async function handler(): Promise<TickSummary> {
-  const summary = await runTick(deps);
+  const summary = await runTick(deps, { hooks: [slackRetryHook] });
   for (const err of summary.errors) {
     console.error(JSON.stringify({ tick: "error", ...err }));
   }

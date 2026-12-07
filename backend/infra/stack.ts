@@ -191,6 +191,11 @@ export class MusicLeagueStack extends Stack {
       ],
     });
 
+    // Slack messages (SLK-03) deep-link into the app.
+    const siteUrl = `https://${distribution.distributionDomainName}`;
+    apiFn.addEnvironment("APP_URL", siteUrl);
+    tickFn.addEnvironment("APP_URL", siteUrl);
+
     // ---- Outputs the frontend needs ----
     new CfnOutput(this, "ApiUrl", { value: api.url });
     new CfnOutput(this, "UserPoolId", { value: userPool.userPoolId });
@@ -198,6 +203,6 @@ export class MusicLeagueStack extends Stack {
     new CfnOutput(this, "TableName", { value: table.tableName });
     new CfnOutput(this, "SiteBucketName", { value: siteBucket.bucketName });
     new CfnOutput(this, "DistributionId", { value: distribution.distributionId });
-    new CfnOutput(this, "SiteUrl", { value: `https://${distribution.distributionDomainName}` });
+    new CfnOutput(this, "SiteUrl", { value: siteUrl });
   }
 }

@@ -5,7 +5,7 @@
 import type { League, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
 import { auth } from "../auth/config";
-import type { SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import { alreadyMemberLeagueId } from "../../backend/src/domain/errors.ts";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings } from "./client";
 import type {
@@ -175,6 +175,12 @@ export class ApiClient implements DataClient {
   }
   async testSlackBot(leagueId: string, bot: SlackBot): Promise<void> {
     await request(`/leagues/${enc(leagueId)}/slack/${enc(bot)}/test`, { method: "POST" });
+  }
+  updateLeagueBotEvents(leagueId: string, events: Partial<LeagueBotEvents>): Promise<SlackStatus> {
+    return request<SlackStatus>(`/leagues/${enc(leagueId)}/slack`, {
+      method: "PATCH",
+      body: JSON.stringify({ leagueBotEvents: events }),
+    });
   }
 
   // ---- Rounds (owner) ----

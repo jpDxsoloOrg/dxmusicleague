@@ -4,8 +4,8 @@
 // `SlackStatus` (connected + a short hint), built by `slackStatus`.
 
 import { ApiError, badRequest, conflict } from "../domain/errors.ts";
-import type { SlackBot, SlackMessage, SlackStatus } from "../domain/slack.ts";
-import { SLACK_BOT_NAMES, isSlackBot, parseWebhookUrl, slackEscape, slackStatus } from "../domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackMessage, SlackStatus } from "../domain/slack.ts";
+import { LEAGUE_BOT_EVENTS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackEscape, slackStatus } from "../domain/slack.ts";
 import type { League } from "../domain/types.ts";
 import type { Deps } from "./leagues.ts";
 import { ownedLeague } from "./leagues.ts";
@@ -79,4 +79,25 @@ export async function testSlackBot(
     throw new ApiError(502, reason);
   }
   return { ok: true };
+}
+
+/** Switch League Bot announcements on or off per event (SLK-03). Only the
+ *  booleans sent change; anything else in the body is ignored. */
+export async function updateLeagueBotEvents(
+  deps: Deps,
+  caller: string,
+  leagueId: string,
+  raw: unknown,
+): Promise<SlackStatus> {
+  await ownedLeague(deps, caller, leagueId);
+  if (!raw || typeof raw !== "object") throw badRequest("Send leagueBotEvents as an object of on/off switches.");
+  const patch = raw as Record<string, unknown>;
+  const events: LeagueBotEvents = leagueBotEvents(await deps.repo.getSlackConnection(leagueId));
+  for (const key of LEAGUE_BOT_EVENTS) {
+    if (patch[key] === undefined) continue;
+    if (typeof patch[key] !== "boolean") throw badRequest(`${key} must be true or false.`);
+    events[key] = patch[key];
+  }
+  await deps.repo.setLeagueBotEvents(leagueId, events);
+  return slackStatus(await deps.repo.getSlackConnection(leagueId));
 }

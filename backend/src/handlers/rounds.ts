@@ -15,6 +15,7 @@
 // progression.ts starts from submitting — the owner opens every round, timed
 // or manual), so the one hook catches every league.
 
+import { announceRoundChange } from "./announce.ts";
 import { randomInt } from "node:crypto";
 import type { League, Round, RoundStatus } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
@@ -131,6 +132,7 @@ export async function updateRound(
 
   const round = await deps.repo.getRound(roundId);
   if (!round || round.leagueId !== leagueId) throw notFound("That round doesn't exist.");
+  const from = round.status; // for the Slack announcement (SLK-03), once written
   const opening = input.status === "submitting" && round.status === "draft";
   const openingVoting = input.status === "voting" && round.status === "previewing";
   const settledWhenRead = roundSettled(round);
@@ -201,6 +203,7 @@ export async function updateRound(
   // ballot could ever arrive and the round would sit in voting. If another
   // reveal got there first, the edits didn't land: 409, as below.
   if (openingVoting && leagueFormat(league) === "headToHead" && (await revealIfNobodyCanVote(deps, league, round))) {
+    await announceRoundChange(deps, league, round, from);
     return round;
   }
 
@@ -221,6 +224,7 @@ export async function updateRound(
       if (!(await deps.repo.getRound(round.id, { consistent: true }))) throw notFound("That round doesn't exist.");
       throw conflict("That round was just revealed. Reload to see the results.");
     }
+    await announceRoundChange(deps, league, round, from);
     return round;
   }
   await deps.repo.updateRound(round);

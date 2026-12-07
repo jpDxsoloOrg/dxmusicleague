@@ -39,6 +39,7 @@ import { createPlaylistForRound } from "./providers.ts";
 import { finalizeReveal } from "./results.ts";
 import { loadVotingTurnout } from "./matchups.ts";
 import { phaseDeadline } from "./timing.ts";
+import { announceRoundChange } from "./announce.ts";
 import type { Deps } from "./leagues.ts";
 
 const past = (iso?: string): boolean => (iso ? Date.now() > new Date(iso).getTime() : false);
@@ -52,7 +53,14 @@ export async function autoAdvanceRound(
   round: Round | undefined,
 ): Promise<Round | undefined> {
   if (!round || league.progression !== "timed" || !league.phaseDays) return round;
-  const phaseDays = league.phaseDays;
+  const from = round.status;
+  const out = await advanceTimedRound(deps, league, round, league.phaseDays);
+  // Slack (SLK-03): after the advance is written; never throws.
+  if (out) await announceRoundChange(deps, league, out, from);
+  return out;
+}
+
+async function advanceTimedRound(deps: Deps, league: League, round: Round, phaseDays: number): Promise<Round> {
   let advanced = false;
 
   // submitting → previewing: deadline passed OR every member has used every

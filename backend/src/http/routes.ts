@@ -141,6 +141,13 @@ export function buildRoutes(deps: Deps): Route[] {
       handler: (req) => slack.getSlackStatus(deps, req.caller, req.params.leagueId!),
     },
     {
+      // Which round events the League Bot announces (SLK-03).
+      method: "PATCH",
+      pattern: "/leagues/:leagueId/slack",
+      handler: (req) =>
+        slack.updateLeagueBotEvents(deps, req.caller, req.params.leagueId!, asRecord(req.body).leagueBotEvents),
+    },
+    {
       method: "PUT",
       pattern: "/leagues/:leagueId/slack/:bot",
       handler: (req) =>

@@ -7,7 +7,7 @@
 import type { Ballot, League, LeagueSettings, Round, Submission } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
-import type { SlackBot, SlackConnection } from "../domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
 
 export interface Repository {
   // ---- Leagues ----
@@ -184,6 +184,22 @@ export interface Repository {
   /** Set one bot's webhook (`webhookUrl`), or clear it (`null`). The other
    *  bot's webhook is left as it is. */
   setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void>;
+  /** Replace which round events the League Bot announces (SLK-03). */
+  setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void>;
+
+  // ---- Once-only Slack posts (SLK-03/04) ----
+  /** Claim the right to send the post `key` for this round: creates its
+   *  notice (`pending`, attempt 1) ONLY if none exists, as one conditional
+   *  write. Resolves `true` for the one caller that created it, `false` for
+   *  everyone else, so of any number of racing transitions exactly one posts. */
+  claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean>;
+  /** Re-claim a FAILED notice for a retry: `pending` again and one more
+   *  attempt, ONLY if it is still `failed` with exactly `attempts` attempts.
+   *  Same once-only contract as the claim. */
+  retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean>;
+  /** Record how the claimed post went. */
+  finishSlackNotice(roundId: string, key: string, outcome: "sent" | "failed", at: string, error?: string): Promise<void>;
+  getSlackNotice(roundId: string, key: string): Promise<SlackNotice | undefined>;
 }
 
 /** Lightweight directory of display names — real impl reads from Cognito/profile

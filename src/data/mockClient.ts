@@ -10,8 +10,8 @@
 import type { League, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings } from "./client";
-import type { SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
-import { SLACK_BOT_NAMES, isSlackBot, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
+import { LEAGUE_BOT_EVENTS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
 import {
   advanceHeadToHeadRound,
   assertCanCreateHeadToHeadRound,
@@ -263,5 +263,19 @@ export class MockClient implements DataClient {
     const hook = this.slack.get(leagueId)?.[bot];
     if (!hook) throw new Error(`${SLACK_BOT_NAMES[bot]} isn't connected yet.`);
     console.log(`[mock slack → ${SLACK_BOT_NAMES[bot]} …${hook.webhookUrl.slice(-4)}] test message`);
+  }
+  async updateLeagueBotEvents(leagueId: string, patch: Partial<LeagueBotEvents>): Promise<SlackStatus> {
+    this.slackOwner(leagueId);
+    const conn = this.slack.get(leagueId) ?? { leagueId };
+    const events = leagueBotEvents(conn);
+    for (const key of LEAGUE_BOT_EVENTS) {
+      const v = patch[key];
+      if (v === undefined) continue;
+      if (typeof v !== "boolean") throw new Error(`${key} must be true or false.`);
+      events[key] = v;
+    }
+    conn.leagueBotEvents = events;
+    this.slack.set(leagueId, conn);
+    return slackStatus(conn);
   }
 }

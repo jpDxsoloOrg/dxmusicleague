@@ -9,7 +9,8 @@
 //   Ballot        PK=ROUND#<roundId>  SK=BALLOT#<voterId>   (allocations; picks for H2H)
 //   Standing      PK=LEAGUE#<id>      SK=STANDING#<userId>  (points; wins/losses/draws for H2H)
 //   Invite        PK=INVITE#<code>    SK=META
-//   Slack         PK=SLACK#<leagueId> SK=CONFIG   (webhook URLs: secrets, never returned; SLK-02)
+//   Slack         PK=SLACK#<leagueId> SK=CONFIG   (webhook URLs: secrets, never returned; SLK-02; leagueBotEvents, SLK-03)
+//   Slack notice  PK=ROUND#<roundId>  SK=NOTICE#<key>   (a once-only Slack post's claim + outcome; SLK-03)
 //
 // Every Repository method is implemented here (handlers reach them only
 // through the port). dynamo.test.ts exercises the item mapping and the
@@ -32,10 +33,14 @@ import { leagueFormat } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
-import type { SlackBot, SlackConnection } from "../domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
 import type { Repository } from "./repository.ts";
 
 const index4 = (n: number) => String(n).padStart(4, "0");
+
+/** A conditional write refused because its condition didn't hold. */
+const isConditionFailed = (err: unknown): boolean =>
+  (err as { name?: string } | null)?.name === "ConditionalCheckFailedException";
 
 export class DynamoRepository implements Repository {
   // Plain fields (no constructor parameter properties) so this module also
@@ -755,6 +760,8 @@ export class DynamoRepository implements Repository {
         conn[bot] = { webhookUrl: hook.webhookUrl, connectedAt: String(hook.connectedAt ?? "") };
       }
     }
+    const events = it.leagueBotEvents as Partial<LeagueBotEvents> | undefined;
+    if (events && typeof events === "object") conn.leagueBotEvents = { ...events };
     return conn;
   }
   async setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void> {
@@ -774,6 +781,86 @@ export class DynamoRepository implements Repository {
         },
       }),
     );
+  }
+  async setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void> {
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: "SET leagueBotEvents = :ev, entity = :e, leagueId = :lid",
+        ExpressionAttributeValues: { ":ev": { ...events }, ":e": "slack", ":lid": leagueId },
+      }),
+    );
+  }
+
+  // ---- Once-only Slack posts (SLK-03) ----
+  // Under the round's own partition (like submissions and ballots), so the
+  // league cascade delete removes them; their SK prefix keeps them out of the
+  // SUB# / BALLOT# queries.
+  private noticeKey(roundId: string, key: string) {
+    return { PK: `ROUND#${roundId}`, SK: `NOTICE#${key}` };
+  }
+  async claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean> {
+    try {
+      await this.doc.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: { ...this.noticeKey(roundId, key), entity: "slackNotice", roundId, key, status: "pending", attempts: 1, updatedAt: at },
+          ConditionExpression: "attribute_not_exists(PK)",
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+  }
+  async retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean> {
+    try {
+      await this.doc.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: this.noticeKey(roundId, key),
+          UpdateExpression: "SET #s = :pending, attempts = :next, updatedAt = :at REMOVE #err",
+          ConditionExpression: "#s = :failed AND attempts = :a",
+          ExpressionAttributeNames: { "#s": "status", "#err": "error" },
+          ExpressionAttributeValues: { ":pending": "pending", ":failed": "failed", ":a": attempts, ":next": attempts + 1, ":at": at },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+  }
+  async finishSlackNotice(roundId: string, key: string, outcome: "sent" | "failed", at: string, error?: string): Promise<void> {
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: this.noticeKey(roundId, key),
+        UpdateExpression: error ? "SET #s = :s, updatedAt = :at, #err = :err" : "SET #s = :s, updatedAt = :at REMOVE #err",
+        ConditionExpression: "attribute_exists(PK)",
+        ExpressionAttributeNames: { "#s": "status", "#err": "error" },
+        ExpressionAttributeValues: { ":s": outcome, ":at": at, ...(error ? { ":err": error } : {}) },
+      }),
+    ).catch((err: unknown) => {
+      if (!isConditionFailed(err)) throw err; // the round (and its notices) was deleted meanwhile
+    });
+  }
+  async getSlackNotice(roundId: string, key: string): Promise<SlackNotice | undefined> {
+    const res = await this.doc.send(
+      new GetCommand({ TableName: this.tableName, Key: this.noticeKey(roundId, key), ConsistentRead: true }),
+    );
+    const it = res.Item;
+    if (!it) return undefined;
+    return {
+      roundId,
+      key,
+      status: it.status as SlackNotice["status"],
+      attempts: Number(it.attempts ?? 1),
+      updatedAt: String(it.updatedAt ?? ""),
+      ...(typeof it.error === "string" ? { error: it.error } : {}),
+    };
   }
 
   /** The W/L/D increment's UpdateItem — sent alone by addStandingRecord, and

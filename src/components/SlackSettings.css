@@ -39,6 +39,11 @@
 .slack-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .slack-actions .btn { padding: 8px 14px; font-size: 13px; }
 
+.slack-events { margin: 14px 0 0; padding: 0; border: none; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.slack-events-legend { font-size: 13px; margin-bottom: 8px; padding: 0; }
+.slack-event { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.slack-event input { width: 16px; height: 16px; accent-color: var(--magenta); }
+
 .slack-msg { display: block; margin-top: 10px; }
 
 .visually-hidden {

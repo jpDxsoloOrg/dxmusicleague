@@ -16,7 +16,7 @@
 
 import type { League, LeagueSettings, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
-import type { SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
+import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import type {
   BrowseLeagueSummary,
   CreateLeagueInput,
@@ -123,4 +123,6 @@ export interface DataClient {
   disconnectSlackBot(leagueId: string, bot: SlackBot): Promise<SlackStatus>;
   /** Post a test message through the bot. Rejects with Slack's reason. */
   testSlackBot(leagueId: string, bot: SlackBot): Promise<void>;
+  /** Switch League Bot announcements on/off per event (SLK-03). */
+  updateLeagueBotEvents(leagueId: string, events: Partial<LeagueBotEvents>): Promise<SlackStatus>;
 }
