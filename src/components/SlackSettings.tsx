@@ -27,6 +27,8 @@ const BOT_COPY: Record<SlackBot, { emoji: string; blurb: string }> = {
   },
 };
 
+type BusyKind = "connect" | "test" | "disconnect" | "settings";
+
 export function SlackSettings({ leagueId }: { leagueId: string }) {
   const [status, setStatus] = useState<SlackStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -73,13 +75,13 @@ function SlackBotRow({
   const mine = status[bot];
   const [url, setUrl] = useState("");
   const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState<null | "connect" | "test" | "disconnect">(null);
+  const [busy, setBusy] = useState<null | BusyKind>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const showForm = !mine.connected || editing;
   const inputId = `slack-url-${bot}`;
 
-  async function run(kind: "connect" | "test" | "disconnect", action: () => Promise<string | null>) {
+  async function run(kind: BusyKind, action: () => Promise<string | null>) {
     setBusy(kind);
     setError(null);
     setNote(null);
@@ -157,7 +159,7 @@ function SlackBotRow({
                 disabled={busy !== null}
                 onChange={(e) => {
                   const on = e.target.checked;
-                  void run("connect", async () => {
+                  void run("settings", async () => {
                     onStatus(await data.updateLeagueBotEvents(leagueId, { [ev]: on }));
                     return null;
                   });

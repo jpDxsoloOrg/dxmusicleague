@@ -193,9 +193,10 @@ export interface Repository {
    *  write. Resolves `true` for the one caller that created it, `false` for
    *  everyone else, so of any number of racing transitions exactly one posts. */
   claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean>;
-  /** Re-claim a FAILED notice for a retry: `pending` again and one more
-   *  attempt, ONLY if it is still `failed` with exactly `attempts` attempts.
-   *  Same once-only contract as the claim. */
+  /** Re-claim an unsent notice (failed, or left pending by a sender that
+   *  died) for a retry: `pending` again and one more attempt, ONLY if it is
+   *  still unsent with exactly `attempts` attempts. Same once-only contract
+   *  as the claim; the caller decides when a pending one counts as stale. */
   retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean>;
   /** Record how the claimed post went. */
   finishSlackNotice(roundId: string, key: string, outcome: "sent" | "failed", at: string, error?: string): Promise<void>;

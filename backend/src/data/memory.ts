@@ -330,7 +330,7 @@ export class MemoryRepository implements Repository {
   }
   async retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean> {
     const n = this.notices.get(`${roundId}/${key}`);
-    if (!n || n.status !== "failed" || n.attempts !== attempts) return false;
+    if (!n || n.status === "sent" || n.attempts !== attempts) return false;
     Object.assign(n, { status: "pending", attempts: attempts + 1, updatedAt: at });
     delete n.error;
     return true;

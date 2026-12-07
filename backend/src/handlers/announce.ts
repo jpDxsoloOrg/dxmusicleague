@@ -17,7 +17,10 @@
 // Never blocking: an announcement runs only AFTER the change is written,
 // and nothing in here throws. A Slack failure is logged and recorded on the
 // notice, and the scheduled tick retries it (`slackRetryHook`, at most
-// MAX_NOTICE_ATTEMPTS attempts in all). The phase change itself never waits
+// MAX_NOTICE_ATTEMPTS attempts in all, while the round is still in the phase
+// the post announces; a results post stays retryable after the reveal, and
+// manual leagues are covered too). A post left `pending` by a sender that
+// died is retried the same way once it is clearly abandoned. The phase change itself never waits
 // on Slack for longer than the transport's 3-second timeout.
 //
 // Cascades: one advance that crosses several phases at once (a dormant timed
@@ -53,6 +56,10 @@ const EVENT_FOR: Partial<Record<RoundStatus, keyof LeagueBotEvents>> = {
 
 /** A failed post is retried no sooner than this after it failed. */
 export const RETRY_AFTER_MS = 5 * 60_000;
+/** A post still `pending` this long after its claim lost its sender (the
+ *  Lambda died mid-post; the longest Lambda timeout is 2 minutes), so it is
+ *  retried like a failure. */
+export const STALE_PENDING_MS = 10 * 60_000;
 
 export const leagueBotNoticeKey = (status: RoundStatus): string => `leagueBot:${status}`;
 
@@ -174,9 +181,10 @@ export const slackRetryHook: TickHook = {
     if (!event) return;
     const key = leagueBotNoticeKey(round.status);
     const notice = await deps.repo.getSlackNotice(round.id, key);
-    if (!notice || notice.status !== "failed" || notice.attempts >= MAX_NOTICE_ATTEMPTS) return;
-    // Give Slack a breather: not in the same tick that just failed.
-    if (now.getTime() - new Date(notice.updatedAt).getTime() < RETRY_AFTER_MS) return;
+    if (!notice || notice.status === "sent" || notice.attempts >= MAX_NOTICE_ATTEMPTS) return;
+    // Give Slack a breather after a failure, and a live sender time to finish.
+    const age = now.getTime() - new Date(notice.updatedAt).getTime();
+    if (age < (notice.status === "failed" ? RETRY_AFTER_MS : STALE_PENDING_MS)) return;
     const conn = await deps.repo.getSlackConnection(league.id);
     const hook = conn?.leagueBot;
     if (!hook || !leagueBotEvents(conn)[event]) return;

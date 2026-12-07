@@ -1,6 +1,6 @@
 // League Bot messages (SLK-03): pure renderers, one per round event. Each
-// returns a Slack message with a plain-text fallback (`text`, which
-// notifications and screen readers use) and Block Kit blocks.
+// returns a Slack message with a `text` fallback (which notifications and
+// screen readers use) and Block Kit blocks.
 //
 // Anonymity: before the reveal a message names no songs, no submitters and no
 // voters, and never says who plays whom in a head-to-head round. A Spotify
@@ -8,6 +8,7 @@
 // messages can name everyone, because the reveal made the results public.
 
 import type { SlackMessage } from "../domain/slack.ts";
+import { slackEscape as esc } from "../domain/slack.ts";
 import type { HeadToHeadResults, MatchupResult, RoundResult } from "../handlers/results.ts";
 
 export interface RoundContext {
@@ -29,10 +30,6 @@ export interface SeasonWrap {
   record: string;
 }
 
-/** Escape text for Slack mrkdwn: `&`, `<` and `>` are control characters. */
-export function esc(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 /** A deadline every reader sees in their own timezone, with a UTC fallback
  *  for clients that can't render Slack's date token. */
@@ -46,17 +43,6 @@ export function slackDate(iso: string): string {
 const roundLabel = (ctx: RoundContext): string =>
   ctx.roundCount ? `Round ${ctx.roundIndex} of ${ctx.roundCount}` : `Round ${ctx.roundIndex}`;
 
-/** Strip mrkdwn for the plain-text fallback. */
-function plain(mrkdwn: string): string {
-  return mrkdwn
-    .replace(/<!date\^\d+\^[^|]*\|([^>]*)>/g, "$1")
-    .replace(/<([^|>]+)\|([^>]+)>/g, "$2")
-    .replace(/[*_]/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
-}
-
 function build(ctx: RoundContext, lines: string[], button: string): SlackMessage {
   const body = lines.filter(Boolean).join("\n");
   const blocks: unknown[] = [
@@ -69,7 +55,10 @@ function build(ctx: RoundContext, lines: string[], button: string): SlackMessage
       elements: [{ type: "button", text: { type: "plain_text", text: button, emoji: true }, url: ctx.link }],
     });
   }
-  return { text: plain(body), blocks };
+  // Slack reads the top-level `text` as mrkdwn too (it's what notifications
+  // show), so it carries the same escaped body: un-escaping it would turn a
+  // display name like "<!channel>" into a real ping.
+  return { text: body, blocks };
 }
 
 const header = (emoji: string, ctx: RoundContext, what: string): string =>

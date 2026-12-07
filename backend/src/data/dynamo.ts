@@ -822,9 +822,9 @@ export class DynamoRepository implements Repository {
           TableName: this.tableName,
           Key: this.noticeKey(roundId, key),
           UpdateExpression: "SET #s = :pending, attempts = :next, updatedAt = :at REMOVE #err",
-          ConditionExpression: "#s = :failed AND attempts = :a",
+          ConditionExpression: "#s <> :sent AND attempts = :a",
           ExpressionAttributeNames: { "#s": "status", "#err": "error" },
-          ExpressionAttributeValues: { ":pending": "pending", ":failed": "failed", ":a": attempts, ":next": attempts + 1, ":at": at },
+          ExpressionAttributeValues: { ":pending": "pending", ":sent": "sent", ":a": attempts, ":next": attempts + 1, ":at": at },
         }),
       );
       return true;

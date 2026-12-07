@@ -18,7 +18,7 @@ import { submitSong } from "./submissions.ts";
 import { castBallot, revealRound } from "./voting.ts";
 import { connectSlackBot, updateLeagueBotEvents } from "./slack.ts";
 import { runTick } from "./tick.ts";
-import { RETRY_AFTER_MS, leagueBotNoticeKey, slackRetryHook } from "./announce.ts";
+import { RETRY_AFTER_MS, STALE_PENDING_MS, leagueBotNoticeKey, slackRetryHook } from "./announce.ts";
 import type { SlackMessage } from "../domain/slack.ts";
 import type { SlackTransport } from "../slack/transport.ts";
 import { SlackPostError } from "../slack/transport.ts";
@@ -91,7 +91,9 @@ const fiveAndFive = (f: Fixture, voter: string) => ({
   allocations: Object.fromEntries(PLAYERS.filter((p) => p !== voter).map((p) => [f.song.get(p)!, 5])),
 });
 
-const texts = (f: Fixture) => f.sent.map((m) => m.text);
+/** A post's text without mrkdwn bold/italic markers, for readable assertions. */
+const unformatted = (text: string) => text.replace(/[*_]/g, "");
+const texts = (f: Fixture) => f.sent.map((m) => unformatted(m.text));
 
 test("manual league: each owner step posts once, in order, and the reveal names the winners", async () => {
   const f = await fixture();
@@ -282,11 +284,11 @@ test("head-to-head results list every matchup's outcome", () => {
     },
     { champions: ["Ann", "Cy"], record: "3–1" },
   );
-  assert.match(msg.text, /Ann beat Bo 3–1/);
-  assert.match(msg.text, /Cy and Di drew 2–2/);
-  assert.match(msg.text, /Ed wins by walkover \(Flo left\)/);
-  assert.doesNotMatch(msg.text, /Gus|Hal/);
-  assert.match(msg.text, /Co-champions: Ann and Cy \(3–1\)/);
+  assert.match(unformatted(msg.text), /Ann beat Bo 3–1/);
+  assert.match(unformatted(msg.text), /Cy and Di drew 2–2/);
+  assert.match(unformatted(msg.text), /Ed wins by walkover \(Flo left\)/);
+  assert.doesNotMatch(unformatted(msg.text), /Gus|Hal/);
+  assert.match(unformatted(msg.text), /Co-champions: Ann and Cy \(3–1\)/);
 });
 
 test("names and themes are escaped for Slack, and links appear only when APP_URL is set", async () => {
@@ -298,9 +300,69 @@ test("names and themes are escaped for Slack, and links appear only when APP_URL
     await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "submitting" });
     const blocks = JSON.stringify(f.sent[0]!.blocks);
     assert.ok(blocks.includes("&lt;!channel&gt; &amp; friends"), "no @channel ping from a theme");
+    assert.ok(f.sent[0]!.text.includes("&lt;!channel&gt; &amp; friends"), "the notification text is escaped too");
+    assert.doesNotMatch(f.sent[0]!.text, /<!channel>/);
     assert.ok(blocks.includes(`"url":"https://app.example/leagues/${f.leagueId}"`));
   } finally {
     if (prev === undefined) delete process.env.APP_URL;
     else process.env.APP_URL = prev;
   }
+});
+
+test("a results post escapes display names and song titles in the notification text too", async () => {
+  const f = await fixture();
+  f.deps.users = { getDisplayName: async () => "<!everyone>" };
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "submitting" });
+  for (const p of PLAYERS) {
+    const sub = await submitSong(f.deps, p, f.roundId, {
+      track: { id: `t-${p}`, provider: "mock", providerTrackId: `t-${p}`, title: `<!here> ${p}`, artists: [`Band ${p}`] },
+    });
+    f.song.set(p, sub.id);
+  }
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "previewing" });
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "voting" });
+  await castBallot(f.deps, "u-me", f.roundId, fiveAndFive(f, "u-me"));
+  await revealRound(f.deps, OWNER, f.roundId);
+  const results = f.sent.at(-1)!;
+  assert.match(results.text, /results are in/);
+  for (const part of [results.text, JSON.stringify(results.blocks)]) {
+    assert.doesNotMatch(part, /<!everyone>|<!here>/);
+    assert.match(part, /&lt;!everyone&gt;/);
+  }
+});
+
+test("the tick retries a failed results post after the reveal, in a manual league", async () => {
+  const f = await fixture();
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "submitting" });
+  await submitAll(f);
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "previewing" });
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "voting" });
+  await castBallot(f.deps, "u-me", f.roundId, fiveAndFive(f, "u-me"));
+  f.fail(true);
+  await revealRound(f.deps, OWNER, f.roundId);
+  f.fail(false);
+  const before = f.sent.length;
+
+  await runTick(f.deps, { hooks: [slackRetryHook], now: () => new Date(Date.now() + RETRY_AFTER_MS + 1000) });
+  assert.equal(f.sent.length, before + 1);
+  assert.match(texts(f).at(-1)!, /results are in/);
+  assert.equal((await f.repo.getSlackNotice(f.roundId, leagueBotNoticeKey("revealed")))?.status, "sent");
+});
+
+test("a post left pending by a sender that died is retried once it's stale, not before", async () => {
+  const f = await fixture({ connect: false });
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "submitting" });
+  await connectSlackBot(f.deps, OWNER, f.leagueId, "leagueBot", BOT_URL);
+  const key = leagueBotNoticeKey("submitting");
+  assert.ok(await f.repo.claimSlackNotice(f.roundId, key, new Date().toISOString())); // claimed, never finished
+  const league = (await f.repo.getLeague(f.leagueId))!;
+  const round = (await f.repo.getRound(f.roundId))!;
+
+  await slackRetryHook.run(f.deps, league, round, { from: round.status, now: new Date(Date.now() + RETRY_AFTER_MS + 1000) });
+  assert.equal(f.sent.length, 0, "a recent pending post may still be in flight");
+
+  await slackRetryHook.run(f.deps, league, round, { from: round.status, now: new Date(Date.now() + STALE_PENDING_MS + 1000) });
+  assert.equal(f.sent.length, 1);
+  const notice = (await f.repo.getSlackNotice(f.roundId, key))!;
+  assert.deepEqual([notice.status, notice.attempts], ["sent", 2]);
 });
