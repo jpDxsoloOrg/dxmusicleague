@@ -177,3 +177,13 @@ test("no API response carries a webhook URL: every GET, for the owner, a member 
   // Sanity: the owner's status read did answer (it isn't empty because it failed).
   assert.match(bodies.find((b) => b.includes("leagueBot") && b.includes("connected")) ?? "", /"connected":true/);
 });
+
+test("the test message escapes the league name, so it can't ping the channel", async () => {
+  const f = await fixture();
+  const lg = await createLeague(f.deps, OWNER, { name: "<!channel> & <https://evil.example|pals>", musicProvider: "mock", roundCount: 3 });
+  await connectSlackBot(f.deps, OWNER, lg.id, "leagueBot", BOT_URL);
+  await testSlackBot(f.deps, OWNER, lg.id, "leagueBot");
+  const text = f.slack.sent[0]!.message.text;
+  assert.match(text, /&lt;!channel&gt; &amp; &lt;https:\/\/evil.example\|pals&gt;/);
+  assert.doesNotMatch(text, /<!channel>|<https:/);
+});

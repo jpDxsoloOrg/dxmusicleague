@@ -72,3 +72,10 @@ export interface SlackMessage {
   text: string;
   blocks?: unknown[];
 }
+
+/** Escape user text for Slack mrkdwn: `&`, `<` and `>` are control
+ *  characters, so an unescaped `<!channel>` in a league name would ping the
+ *  whole channel. */
+export function slackEscape(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}

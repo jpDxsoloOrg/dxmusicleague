@@ -5,7 +5,7 @@
 
 import { ApiError, badRequest, conflict } from "../domain/errors.ts";
 import type { SlackBot, SlackMessage, SlackStatus } from "../domain/slack.ts";
-import { SLACK_BOT_NAMES, isSlackBot, parseWebhookUrl, slackStatus } from "../domain/slack.ts";
+import { SLACK_BOT_NAMES, isSlackBot, parseWebhookUrl, slackEscape, slackStatus } from "../domain/slack.ts";
 import type { League } from "../domain/types.ts";
 import type { Deps } from "./leagues.ts";
 import { ownedLeague } from "./leagues.ts";
@@ -51,10 +51,11 @@ export async function disconnectSlackBot(
 }
 
 export function testMessage(bot: SlackBot, league: League): SlackMessage {
+  const name = slackEscape(league.name);
   const text =
     bot === "leagueBot"
-      ? `🎵 ${SLACK_BOT_NAMES.leagueBot} is connected to "${league.name}". Round updates will show up here.`
-      : `🫵 ${SLACK_BOT_NAMES.shamePost} is now watching "${league.name}". Miss a deadline and everyone will know. This was only a test. Next time it won't be.`;
+      ? `🎵 ${SLACK_BOT_NAMES.leagueBot} is connected to "${name}". Round updates will show up here.`
+      : `🫵 ${SLACK_BOT_NAMES.shamePost} is now watching "${name}". Miss a deadline and everyone will know. This was only a test. Next time it won't be.`;
   return { text };
 }
 
