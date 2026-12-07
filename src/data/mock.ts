@@ -50,6 +50,8 @@ import {
 import { recordIncrements, sortStandings } from "../../backend/src/domain/standings.ts";
 import type { StandingRecordDelta, StandingTotals } from "../../backend/src/domain/standings.ts";
 import { headToHeadSeed } from "../../backend/src/data/seedHeadToHead.ts";
+import type { ShamePhase } from "../../backend/src/domain/shame.ts";
+import { shameTargets } from "../../backend/src/domain/shame.ts";
 
 export const currentUser: User = {
   id: "u-me",
@@ -1309,6 +1311,39 @@ function headToHeadLiveRound(
     .map((e) => ({ id: `${e.at}~${e.userId}~${e.text}`, user: userView(e.userId), text: e.text, timeAgo: timeAgo(e.at) }));
 
   return { submissionProgress, votingProgress, activity };
+}
+
+/** The Shame Post's view of a live round (SLK-04): the same `shameTargets`
+ *  the API runs, fed from this store, with names resolved. */
+export function getShameTargets(
+  league: League,
+  round: Round,
+  phase: ShamePhase,
+  spared: ReadonlySet<string>,
+): { named: string[]; anonymous: number } {
+  const format = leagueFormat(league);
+  const h2h = isHeadToHead(league);
+  const submissions = h2h ? roundSubmissions(round.id) : CANON_SUBMISSIONS.map((s) => ({ userId: s.submitterId }));
+  let ballots: Array<Pick<Ballot, "voterId">>;
+  if (h2h) {
+    ballots = roundBallots(round.id);
+  } else {
+    // The seeded voters, plus the current user once they've voted (as getLeagueDetail counts them).
+    const voterIds = new Set(CANON_SUBMISSIONS.flatMap((s) => s.seedComments.map((c) => c.voterId)));
+    if (myVoteComments[round.id]) voterIds.add(currentUser.id);
+    ballots = [...voterIds].map((voterId) => ({ voterId }));
+  }
+  const targets = shameTargets({
+    phase,
+    format,
+    memberIds: league.memberIds,
+    allowance: league.settings.submissionsPerPlayer || 1,
+    submissions,
+    ballots,
+    turnout: phase === "voting" && h2h ? roundTurnout(league, round) : undefined,
+    spared,
+  });
+  return { named: targets.named.map((id) => userView(id).displayName), anonymous: targets.anonymous };
 }
 
 /** Drop a deleted league's H2H state (secrets, songs, ballots, pins, rows). */

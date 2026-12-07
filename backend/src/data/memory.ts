@@ -342,6 +342,13 @@ export class MemoryRepository implements Repository {
     this.notices.set(id, { roundId, key, status: "pending", attempts: 1, updatedAt: at });
     return true;
   }
+  async claimSlackNoticeAfterCooldown(roundId: string, key: string, at: string, cooldownStart: string): Promise<boolean> {
+    const id = `${roundId}/${key}`;
+    const n = this.notices.get(id);
+    if (n && n.status !== "failed" && n.updatedAt >= cooldownStart) return false;
+    this.notices.set(id, { roundId, key, status: "pending", attempts: 1, updatedAt: at });
+    return true;
+  }
   async retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean> {
     const n = this.notices.get(`${roundId}/${key}`);
     if (!n || n.status === "sent" || n.attempts !== attempts) return false;

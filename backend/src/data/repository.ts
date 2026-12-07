@@ -199,6 +199,10 @@ export interface Repository {
    *  write. Resolves `true` for the one caller that created it, `false` for
    *  everyone else, so of any number of racing transitions exactly one posts. */
   claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean>;
+  /** A repeatable notice (the Shame Post's "Shame now"): claim it fresh when
+   *  it doesn't exist, when its last post failed, or when it was last touched
+   *  before `cooldownStart`. Same one-winner contract as the claim. */
+  claimSlackNoticeAfterCooldown(roundId: string, key: string, at: string, cooldownStart: string): Promise<boolean>;
   /** Re-claim an unsent notice (failed, or left pending by a sender that
    *  died) for a retry: `pending` again and one more attempt, ONLY if it is
    *  still unsent with exactly `attempts` attempts. Same once-only contract

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { MemoryRepository, MemoryUserDirectory } from "../data/memory.ts";
 import { ApiError } from "../domain/errors.ts";
 import type { SlackMessage } from "../domain/slack.ts";
+import type { ShamePhase, ShameUrgency } from "../domain/shame.ts";
 import {
   SHAME_NOW_COOLDOWN_MS,
   SHAME_TEMPLATES,
@@ -35,6 +36,15 @@ const SHAME_URL = "https://hooks.slack.com/services/T0ABC123/B0SHAME2/zyxwVUTS98
 const OWNER = "u-me";
 const PLAYERS = ["u-me", "u-sarah", "u-james"];
 const status = (code: number) => (e: unknown) => e instanceof ApiError && e.statusCode === code;
+
+/** Whether `text` is one of a bucket's templates, filled in. Round ids are
+ *  random, so which line a post uses varies; its bucket doesn't. */
+function fromBucket(text: string, phase: ShamePhase, urgency: ShameUrgency): boolean {
+  const escapeRe = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return SHAME_TEMPLATES[phase][urgency].some((line) =>
+    new RegExp(`^${line.split(/\{\w+\}/).map(escapeRe).join(".*")}$`, "s").test(text),
+  );
+}
 
 // ---- domain: who gets named ----
 
@@ -92,11 +102,15 @@ test("offsets: whole hours 1–168, 1 to 5 of them, deduplicated, largest first"
 
 // ---- domain: wording ----
 
-test("templates: every bucket has at least 8 lines, and every line fills in", () => {
+test("templates: every bucket has at least 8 lines, every line fills in, and none assumes one straggler", () => {
   for (const [phase, buckets] of Object.entries(SHAME_TEMPLATES)) {
     for (const [urgency, pool] of Object.entries(buckets)) {
       assert.ok(pool.length >= 8, `${phase}/${urgency}`);
       assert.equal(new Set(pool).size, pool.length, `${phase}/${urgency} has duplicates`);
+      for (const line of pool) {
+        // {who} can be several people: verbs and possessives go through {has}/{is}/{hasnt}.
+        assert.doesNotMatch(line, /\{who\}('s|-| has\b| is\b| hasn't\b| haven't\b)/, `singular-only grammar: ${line}`);
+      }
       for (let slot = 0; slot < pool.length; slot++) {
         const text = shameText({
           roundId: "r1", phase: phase as "submitting", theme: "Rain", names: ["Sam"], anonymous: 1, slot,
@@ -180,7 +194,7 @@ test("timed warning: names who hasn't submitted, once per offset, and never some
   assert.equal(f.sent.length, 1);
   assert.match(f.sent[0]!.text, /\*Sarah\* and \*James\*/);
   assert.doesNotMatch(f.sent[0]!.text, /Curator Max/);
-  assert.match(f.sent[0]!.text, /Songs about weather/);
+  assert.ok(fromBucket(f.sent[0]!.text, "submitting", "gentle"), "23 hours out is a gentle line");
 
   await tickAt(f, 22); // same offset again: nothing
   assert.equal(f.sent.length, 1);
@@ -222,18 +236,21 @@ test("Spare me: a spared member is counted as a mystery person, never named", as
   await assert.rejects(setMyShameOptOut(f.deps, "u-james", f.leagueId, "yes"), status(400));
 });
 
-test("Shame now: owner-only, needs the bot and someone to shame, at most once per window, and a failure can be retried", async () => {
+test("Shame now: owner-only, needs the bot and someone to shame, at most once per 6 hours, and a failure can be retried", async () => {
   const f = await league({ progression: "manual" });
   await assert.rejects(shameNow(f.deps, "u-sarah", f.roundId), status(403));
 
-  const now = new Date();
+  // 05:59 UTC, a minute before a 6-hour clock boundary: the cooldown rolls
+  // from the post, so 06:01 is still too soon.
+  const now = new Date("2026-12-07T05:59:00Z");
   const first = await shameNow(f.deps, OWNER, f.roundId, now);
   assert.deepEqual(first, { named: ["Curator Max", "Sarah", "James"], anonymous: 0 });
-  assert.match(f.sent[0]!.text, /league owner|owner/i, "a manual league uses the no-deadline lines");
-  await assert.rejects(shameNow(f.deps, OWNER, f.roundId, new Date(now.getTime() + 60_000)), status(409));
+  assert.ok(fromBucket(f.sent[0]!.text, "submitting", "untimed"), "a manual league uses the no-deadline lines");
+  await assert.rejects(shameNow(f.deps, OWNER, f.roundId, new Date(now.getTime() + 2 * 60_000)), status(409));
+  await assert.rejects(shameNow(f.deps, OWNER, f.roundId, new Date(now.getTime() + SHAME_NOW_COOLDOWN_MS - 60_000)), status(409));
 
-  // Next window: allowed again. A Slack failure answers 502 and can be retried in the same window.
-  const later = new Date(now.getTime() + SHAME_NOW_COOLDOWN_MS);
+  // Six hours on: allowed again. A Slack failure answers 502 and can be retried straight away.
+  const later = new Date(now.getTime() + SHAME_NOW_COOLDOWN_MS + 60_000);
   f.fail(true);
   await assert.rejects(shameNow(f.deps, OWNER, f.roundId, later), (e) => e instanceof ApiError && e.statusCode === 502 && /channel_is_archived/.test(e.message));
   f.fail(false);
@@ -241,7 +258,7 @@ test("Shame now: owner-only, needs the bot and someone to shame, at most once pe
   assert.equal(f.sent.length, 2);
 
   for (const p of PLAYERS) await submit(f.deps, p, f.roundId);
-  await assert.rejects(shameNow(f.deps, OWNER, f.roundId, new Date(later.getTime() + SHAME_NOW_COOLDOWN_MS)), status(409));
+  await assert.rejects(shameNow(f.deps, OWNER, f.roundId, new Date(later.getTime() + SHAME_NOW_COOLDOWN_MS + 60_000)), status(409));
 });
 
 test("Shame now without a Shame Post, or outside submitting/voting, is a 409", async () => {

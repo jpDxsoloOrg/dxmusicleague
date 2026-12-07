@@ -16,7 +16,7 @@ import { createLeague, getLeagueDetail, joinLeague } from "./leagues.ts";
 import { createRound, updateRound } from "./rounds.ts";
 import { submitSong } from "./submissions.ts";
 import { castBallot, revealRound } from "./voting.ts";
-import { connectSlackBot, updateLeagueBotEvents } from "./slack.ts";
+import { connectSlackBot, updateSlackSettings } from "./slack.ts";
 import { runTick } from "./tick.ts";
 import { RETRY_AFTER_MS, STALE_PENDING_MS, leagueBotNoticeKey, slackRetryHook } from "./announce.ts";
 import type { SlackMessage } from "../domain/slack.ts";
@@ -141,7 +141,7 @@ test("nothing posts when the League Bot isn't connected, or the event is switche
   assert.equal(off.sent.length, 0);
 
   const f = await fixture();
-  await updateLeagueBotEvents(f.deps, OWNER, f.leagueId, { roundOpen: false, voting: false });
+  await updateSlackSettings(f.deps, OWNER, f.leagueId, { leagueBotEvents: { roundOpen: false, voting: false } });
   await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "submitting" });
   await submitAll(f);
   await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "previewing" });
@@ -152,9 +152,9 @@ test("nothing posts when the League Bot isn't connected, or the event is switche
 
 test("event switches: owner-only, booleans only, and unknown keys are ignored", async () => {
   const f = await fixture();
-  await assert.rejects(updateLeagueBotEvents(f.deps, "u-sarah", f.leagueId, { results: false }), (e) => e instanceof ApiError && e.statusCode === 403);
-  await assert.rejects(updateLeagueBotEvents(f.deps, OWNER, f.leagueId, { results: "no" }), (e) => e instanceof ApiError && e.statusCode === 400);
-  const status = await updateLeagueBotEvents(f.deps, OWNER, f.leagueId, { results: false, bogus: true });
+  await assert.rejects(updateSlackSettings(f.deps, "u-sarah", f.leagueId, { leagueBotEvents: { results: false } }), (e) => e instanceof ApiError && e.statusCode === 403);
+  await assert.rejects(updateSlackSettings(f.deps, OWNER, f.leagueId, { leagueBotEvents: { results: "no" } }), (e) => e instanceof ApiError && e.statusCode === 400);
+  const status = await updateSlackSettings(f.deps, OWNER, f.leagueId, { leagueBotEvents: { results: false, bogus: true } });
   assert.deepEqual(status.leagueBotEvents, { roundOpen: true, listening: true, voting: true, results: false });
 });
 

@@ -8,7 +8,6 @@
 // instantly.
 
 import type { League, Round, RoundStatus, Submission } from "../domain/types";
-import { leagueFormat } from "../domain/types";
 import type { Track } from "../music";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ShameNowResult, SlackSettingsPatch } from "./client";
 import type { SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
@@ -26,6 +25,7 @@ import {
   getHeadToHeadResults,
   getHeadToHeadVotableSubmissions,
   getLeagueDetail,
+  getShameTargets,
   getMatchups,
   getMyHeadToHeadBallot,
   getMyHeadToHeadSubmissions,
@@ -307,15 +307,8 @@ export class MockClient implements DataClient {
     }
     const conn = this.slack.get(leagueId);
     if (!conn?.shamePost) throw new Error("Connect the Shame Post in League settings → Slack first.");
-    const progress = phase === "submitting" ? detail.submissionProgress : detail.votingProgress;
-    const waiting = progress?.waiting ?? [];
-    const spared = new Set(conn.shameOptOuts ?? []);
-    // Head-to-head voting: the panel can't always name voters, so the post never does here.
-    const nameable = !(phase === "voting" && leagueFormat(detail.league) === "headToHead");
-    const stragglerCount = nameable ? waiting.length : Math.max(0, (progress?.totalCount ?? 0) - (progress?.doneCount ?? 0));
-    const named = nameable ? waiting.filter((u) => !spared.has(u.id)).map((u) => u.displayName) : [];
-    const anonymous = stragglerCount - named.length;
-    if (stragglerCount === 0) throw new Error("Everyone's in. The Shame Post has nobody to shame.");
+    const { named, anonymous } = getShameTargets(detail.league, round, phase, new Set(conn.shameOptOuts ?? []));
+    if (named.length + anonymous === 0) throw new Error("Everyone's in. The Shame Post has nobody to shame.");
     const key = `${roundId}:${phase}`;
     const last = this.shameCooldown.get(key);
     if (last !== undefined && Date.now() - last < SHAME_NOW_COOLDOWN_MS) {

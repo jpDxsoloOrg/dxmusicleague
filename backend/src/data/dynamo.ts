@@ -851,6 +851,23 @@ export class DynamoRepository implements Repository {
       throw err;
     }
   }
+  async claimSlackNoticeAfterCooldown(roundId: string, key: string, at: string, cooldownStart: string): Promise<boolean> {
+    try {
+      await this.doc.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: { ...this.noticeKey(roundId, key), entity: "slackNotice", roundId, key, status: "pending", attempts: 1, updatedAt: at },
+          ConditionExpression: "attribute_not_exists(PK) OR #s = :failed OR updatedAt < :start",
+          ExpressionAttributeNames: { "#s": "status" },
+          ExpressionAttributeValues: { ":failed": "failed", ":start": cooldownStart },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+  }
   async retrySlackNotice(roundId: string, key: string, attempts: number, at: string): Promise<boolean> {
     try {
       await this.doc.send(

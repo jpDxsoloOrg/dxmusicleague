@@ -131,7 +131,7 @@ export const urgencyFor = (msLeft: number | undefined): ShameUrgency =>
         ? "snarky"
         : "dramatic";
 
-// Placeholders: {who} the stragglers, {hasnt} "hasn't"/"haven't", {is} "is"/"are",
+// Placeholders: {who} the stragglers, {hasnt} "hasn't"/"haven't", {has} "has"/"have", {is} "is"/"are",
 // {time} time left, {theme} the round's theme.
 export const SHAME_TEMPLATES: Record<ShamePhase, Record<ShameUrgency, readonly string[]>> = {
   submitting: {
@@ -149,7 +149,7 @@ export const SHAME_TEMPLATES: Record<ShamePhase, Record<ShameUrgency, readonly s
       "🫵 THE SHAME POST: {time} left and {who} {hasnt} submitted for \"{theme}\". Not a song. Not a hum. The silence is deafening. 🦗",
       "🫵 Breaking news from THE SHAME POST: {who} still {is} \"thinking about it\". {time} left for \"{theme}\". Think faster.",
       "🫵 THE SHAME POST has cleared a spot on the front page for {who}. {time} left to submit for \"{theme}\" and make it a puff piece instead.",
-      "🫵 {who}: the playlist for \"{theme}\" has a {who}-shaped hole in it. THE SHAME POST measures it at {time} wide and shrinking.",
+      "🫵 {who}: the playlist for \"{theme}\" has a hole in it shaped exactly like {who}. THE SHAME POST measures it at {time} wide and shrinking.",
       "🫵 Somewhere a DJ is crying because {who} {hasnt} submitted for \"{theme}\". {time} left. Do it for the DJ. — THE SHAME POST",
       "🫵 THE SHAME POST has drafted two headlines: \"{who} SAVES THE ROUND\" and \"{who} DOES NOT\". {time} to pick one.",
       "🫵 Roll call from THE SHAME POST: everyone else, present. {who}: …hello? {time} left to submit for \"{theme}\".",
@@ -157,13 +157,13 @@ export const SHAME_TEMPLATES: Record<ShamePhase, Record<ShameUrgency, readonly s
     ],
     dramatic: [
       "🚨🫵 STOP THE PRESSES. {time} left and {who} {hasnt} submitted for \"{theme}\". THE SHAME POST is warming up the printing press. 🗞️",
-      "🚨🫵 THE SHAME POST, special edition: {who} has {time} to submit for \"{theme}\" or be immortalised in tomorrow's headline.",
+      "🚨🫵 THE SHAME POST, special edition: {who} {has} {time} to submit for \"{theme}\" or be immortalised in tomorrow's headline.",
       "🚨🫵 {time}. That's all that stands between {who} and eternal shame. Submit for \"{theme}\". THE SHAME POST is watching. 👀",
       "🚨🫵 This is not a drill. {who} {hasnt} submitted for \"{theme}\". {time} left. THE SHAME POST has its dramatic music cued up. 🎻",
-      "🚨🫵 THE SHAME POST has written the obituary for {who}'s submission. There are {time} to make it fiction. \"{theme}\" awaits.",
+      "🚨🫵 THE SHAME POST has written the obituary for the submission from {who}. There are {time} to make it fiction. \"{theme}\" awaits.",
       "🚨🫵 Final call for \"{theme}\"! {who}, please make your way to the submit button. Gate closes in {time}. — THE SHAME POST",
       "🚨🫵 {who}: any song. ANY song. THE SHAME POST will accept a kazoo cover at this point. {time} left for \"{theme}\".",
-      "🚨🫵 The countdown has begun: {time}. THE SHAME POST has {who}'s name in 72-point type and its finger on the button.",
+      "🚨🫵 The countdown has begun: {time}. THE SHAME POST has {who} set in 72-point type and its finger on the button.",
     ],
     untimed: [
       "🫵 THE SHAME POST has been summoned by the league owner. {who} {hasnt} submitted for \"{theme}\". The owner is tapping their foot. 🦶",
@@ -173,7 +173,7 @@ export const SHAME_TEMPLATES: Record<ShamePhase, Record<ShameUrgency, readonly s
       "🫵 Owner's orders: THE SHAME POST is to inform {who} that \"{theme}\" won't submit itself. Shame level: rising. 📈",
       "🫵 THE SHAME POST has been dispatched. Target: {who}. Mission: one song for \"{theme}\". Status: ongoing. 🕵️",
       "🫵 Hear ye, hear ye! {who} {hasnt} submitted for \"{theme}\". So sayeth the owner, so printeth THE SHAME POST. 📜",
-      "🫵 The owner asked THE SHAME POST to say something nice about {who}'s submission for \"{theme}\". THE SHAME POST couldn't find it.",
+      "🫵 The owner asked THE SHAME POST to say something nice about the submission from {who} for \"{theme}\". THE SHAME POST couldn't find it.",
     ],
   },
   voting: {
@@ -199,13 +199,13 @@ export const SHAME_TEMPLATES: Record<ShamePhase, Record<ShameUrgency, readonly s
     ],
     dramatic: [
       "🚨🫵 STOP THE PRESSES. {time} left and {who} {hasnt} voted on \"{theme}\". THE SHAME POST is warming up the printing press. 🗞️",
-      "🚨🫵 THE SHAME POST, special edition: {who} has {time} to vote on \"{theme}\" or be immortalised in tomorrow's headline.",
+      "🚨🫵 THE SHAME POST, special edition: {who} {has} {time} to vote on \"{theme}\" or be immortalised in tomorrow's headline.",
       "🚨🫵 {time}. That's all that stands between {who} and eternal shame. Vote on \"{theme}\". THE SHAME POST is watching. 👀",
       "🚨🫵 This is not a drill. {who} {hasnt} voted on \"{theme}\". {time} left. THE SHAME POST has its dramatic music cued up. 🎻",
       "🚨🫵 The ballot box for \"{theme}\" closes in {time} and {who} {is} still out there somewhere. THE SHAME POST has sent a search party. 🔦",
       "🚨🫵 Final call for votes on \"{theme}\"! {who}, please make your way to the ballot. Gate closes in {time}. — THE SHAME POST",
       "🚨🫵 {who}: just vote. Close your eyes and point. THE SHAME POST won't tell. (It will absolutely tell.) {time} left.",
-      "🚨🫵 The countdown has begun: {time}. THE SHAME POST has {who}'s name in 72-point type and its finger on the button.",
+      "🚨🫵 The countdown has begun: {time}. THE SHAME POST has {who} set in 72-point type and its finger on the button.",
     ],
     untimed: [
       "🫵 THE SHAME POST has been summoned by the league owner. {who} {hasnt} voted on \"{theme}\". The owner is tapping their foot. 🦶",
@@ -262,6 +262,7 @@ export function shameText(input: ShameMessageInput): string {
   return template
     .replaceAll("{who}", who)
     .replaceAll("{hasnt}", count === 1 ? "hasn't" : "haven't")
+    .replaceAll("{has}", count === 1 ? "has" : "have")
     .replaceAll("{is}", count === 1 ? "is" : "are")
     .replaceAll("{time}", input.msLeft === undefined ? "" : timeLeft(input.msLeft))
     .replaceAll("{theme}", esc(input.theme));

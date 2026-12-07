@@ -16,14 +16,15 @@
 //     to shame.
 //   - each offset is claimed once (`shamePost:<phase>:<h>h`), so racing ticks
 //     post once.
-// Any league: the owner's "Shame now" button posts right away, at most once
-// per phase per 6-hour window.
+// Any league: the owner's "Shame now" button posts right away, then not again
+// for that phase until 6 hours after its last post.
 // Members: "Spare me" keeps their name out (they're still counted).
 
 import { ApiError, conflict, forbidden, notFound } from "../domain/errors.ts";
 import type { League, Round } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
 import type { SlackMessage } from "../domain/slack.ts";
+import { slackEscape } from "../domain/slack.ts";
 import type { ShamePhase, ShameTargets } from "../domain/shame.ts";
 import { SHAME_NOW_COOLDOWN_MS, shameSettings, shameTargets, shameText } from "../domain/shame.ts";
 import type { Deps } from "./leagues.ts";
@@ -31,7 +32,6 @@ import { loadVotingTurnout } from "./matchups.ts";
 import type { TickHook } from "./tick.ts";
 import { sendClaimed } from "./announce.ts";
 import { SlackPostError, slackTransport } from "../slack/transport.ts";
-import { esc } from "../slack/messages.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -80,7 +80,7 @@ async function shameMessage(
   slot: number,
 ): Promise<SlackMessage> {
   const names = await Promise.all(targets.named.map((id) => deps.users.getDisplayName(id)));
-  const text = shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: esc });
+  const text = shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: slackEscape });
   return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }] };
 }
 
@@ -155,28 +155,26 @@ export async function shameNow(deps: Deps, caller: string, roundId: string, now 
   const targets = await loadShameTargets(deps, league, round, phase, conn?.shameOptOuts ?? []);
   if (targets.named.length + targets.anonymous === 0) throw conflict("Everyone's in. The Shame Post has nobody to shame.");
 
-  const window = Math.floor(now.getTime() / SHAME_NOW_COOLDOWN_MS);
-  const key = `shamePost:${phase}:now:${window}`;
-  const at = now.toISOString();
-  let claimed = await deps.repo.claimSlackNotice(round.id, key, at);
-  if (!claimed) {
-    // A failed attempt in this window may be tried again; a sent one may not.
-    const notice = await deps.repo.getSlackNotice(round.id, key);
-    claimed = notice?.status === "failed" && (await deps.repo.retrySlackNotice(round.id, key, notice.attempts, at));
-  }
+  // One notice per phase, re-claimable once the last post is 6 hours old (or
+  // failed), so the cooldown rolls rather than resetting on the clock.
+  const key = `shamePost:${phase}:now`;
+  const cooldownStart = new Date(now.getTime() - SHAME_NOW_COOLDOWN_MS).toISOString();
+  const claimed = await deps.repo.claimSlackNoticeAfterCooldown(round.id, key, now.toISOString(), cooldownStart);
   if (!claimed) throw conflict("The Shame Post already went off for this phase in the last few hours. Give them a moment.");
 
   const deadline = league.progression === "timed" ? deadlineOf(round, phase) : undefined;
   const msLeft = deadline ? Math.max(0, new Date(deadline).getTime() - now.getTime()) : undefined;
-  const message = await shameMessage(deps, round, phase, targets, msLeft, window);
+  // Rotate the wording between presses.
+  const slot = Math.floor(now.getTime() / SHAME_NOW_COOLDOWN_MS);
+  const message = await shameMessage(deps, round, phase, targets, msLeft, slot);
   try {
     await slackTransport(deps).post(hook.webhookUrl, message);
   } catch (err) {
     const reason = err instanceof SlackPostError ? err.message : "Couldn't reach Slack.";
-    await deps.repo.finishSlackNotice(round.id, key, "failed", new Date().toISOString(), reason);
+    await deps.repo.finishSlackNotice(round.id, key, "failed", now.toISOString(), reason);
     throw new ApiError(502, reason);
   }
-  await deps.repo.finishSlackNotice(round.id, key, "sent", new Date().toISOString());
+  await deps.repo.finishSlackNotice(round.id, key, "sent", now.toISOString());
   return {
     named: await Promise.all(targets.named.map((id) => deps.users.getDisplayName(id))),
     anonymous: targets.anonymous,

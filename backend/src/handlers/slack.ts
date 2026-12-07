@@ -5,6 +5,7 @@
 
 import { ApiError, badRequest, conflict } from "../domain/errors.ts";
 import type { LeagueBotEvents, SlackBot, SlackMessage, SlackStatus } from "../domain/slack.ts";
+import type { ShamePostSettings } from "../domain/shame.ts";
 import { parseShameOffsets, shameSettings } from "../domain/shame.ts";
 import { LEAGUE_BOT_EVENTS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackEscape, slackStatus } from "../domain/slack.ts";
 import type { League } from "../domain/types.ts";
@@ -82,25 +83,34 @@ export async function testSlackBot(
   return { ok: true };
 }
 
-/** Switch League Bot announcements on or off per event (SLK-03). Only the
- *  booleans sent change; anything else in the body is ignored. */
-export async function updateLeagueBotEvents(
-  deps: Deps,
-  caller: string,
-  leagueId: string,
-  raw: unknown,
-): Promise<SlackStatus> {
-  await ownedLeague(deps, caller, leagueId);
+/** Only the League Bot switches sent change; unknown keys are ignored. */
+function applyLeagueBotEvents(current: LeagueBotEvents, raw: unknown): LeagueBotEvents {
   if (!raw || typeof raw !== "object") throw badRequest("Send leagueBotEvents as an object of on/off switches.");
   const patch = raw as Record<string, unknown>;
-  const events: LeagueBotEvents = leagueBotEvents(await deps.repo.getSlackConnection(leagueId));
+  const events = { ...current };
   for (const key of LEAGUE_BOT_EVENTS) {
-    if (patch[key] === undefined) continue;
-    if (typeof patch[key] !== "boolean") throw badRequest(`${key} must be true or false.`);
-    events[key] = patch[key];
+    const value = patch[key];
+    if (value === undefined) continue;
+    if (typeof value !== "boolean") throw badRequest(`${key} must be true or false.`);
+    events[key] = value;
   }
-  await deps.repo.setLeagueBotEvents(leagueId, events);
-  return slackStatus(await deps.repo.getSlackConnection(leagueId));
+  return events;
+}
+
+function applyShamePostSettings(current: ShamePostSettings, raw: unknown): ShamePostSettings {
+  if (!raw || typeof raw !== "object") throw badRequest("Send shamePost as an object.");
+  const patch = raw as Record<string, unknown>;
+  const settings = { ...current };
+  if (patch.enabled !== undefined) {
+    if (typeof patch.enabled !== "boolean") throw badRequest("shamePost.enabled must be true or false.");
+    settings.enabled = patch.enabled;
+  }
+  if (patch.offsetsHours !== undefined) {
+    const offsets = parseShameOffsets(patch.offsetsHours);
+    if (!offsets) throw badRequest("Warning times must be 1 to 5 whole hours, each between 1 and 168.");
+    settings.offsetsHours = offsets;
+  }
+  return settings;
 }
 
 /** PATCH /leagues/{id}/slack: either or both of `leagueBotEvents` (SLK-03)
@@ -113,23 +123,10 @@ export async function updateSlackSettings(
   body: Record<string, unknown>,
 ): Promise<SlackStatus> {
   await ownedLeague(deps, caller, leagueId);
-  const shameRaw = body.shamePost;
-  let shame;
-  if (shameRaw !== undefined) {
-    if (!shameRaw || typeof shameRaw !== "object") throw badRequest("Send shamePost as an object.");
-    const patch = shameRaw as Record<string, unknown>;
-    shame = shameSettings((await deps.repo.getSlackConnection(leagueId))?.shamePostSettings);
-    if (patch.enabled !== undefined) {
-      if (typeof patch.enabled !== "boolean") throw badRequest("shamePost.enabled must be true or false.");
-      shame.enabled = patch.enabled;
-    }
-    if (patch.offsetsHours !== undefined) {
-      const offsets = parseShameOffsets(patch.offsetsHours);
-      if (!offsets) throw badRequest("Warning times must be 1 to 5 whole hours, each between 1 and 168.");
-      shame.offsetsHours = offsets;
-    }
-  }
-  if (body.leagueBotEvents !== undefined) await updateLeagueBotEvents(deps, caller, leagueId, body.leagueBotEvents);
+  const conn = await deps.repo.getSlackConnection(leagueId);
+  const events = body.leagueBotEvents === undefined ? undefined : applyLeagueBotEvents(leagueBotEvents(conn), body.leagueBotEvents);
+  const shame = body.shamePost === undefined ? undefined : applyShamePostSettings(shameSettings(conn?.shamePostSettings), body.shamePost);
+  if (events) await deps.repo.setLeagueBotEvents(leagueId, events);
   if (shame) await deps.repo.setShamePostSettings(leagueId, shame);
   return slackStatus(await deps.repo.getSlackConnection(leagueId));
 }
