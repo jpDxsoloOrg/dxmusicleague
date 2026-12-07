@@ -3,6 +3,8 @@
 //   - Cognito user pool + app client (OUR identity, separate from Spotify)
 //   - API Gateway REST API, Cognito-authorized, proxying to one Lambda that
 //     runs the same route table the local dev server does (src/http/lambda.ts)
+//   - a scheduled tick Lambda (EventBridge, every 10 min) that runs the timed
+//     auto-advance on a clock (src/http/tick.ts, SLK-01)
 //
 // `cdk deploy` provisions it. Nothing here is needed for local development —
 // `npm run dev` runs the identical handlers against the in-memory store.
@@ -13,6 +15,8 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as apigateway from "aws-cdk-lib/aws-apigateway";
 import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
@@ -102,6 +106,39 @@ export class MusicLeagueStack extends Stack {
     table.grantReadWriteData(apiFn);
     userPool.grant(apiFn, "cognito-idp:ListUsers"); // resolve display names
     spotifySecret.grantRead(apiFn);
+
+    // ---- Scheduled tick (SLK-01) ----
+    // Runs the timed-league auto-advance on a clock, so a phase whose deadline
+    // passes while nobody has the app open still advances on time (and, later,
+    // Slack announcements and Shame Post warnings fire then). Same code and
+    // table as the API; the on-read advance stays. Interval override:
+    // `cdk deploy -c tickMinutes=5`.
+    const tickMinutes = Number(this.node.tryGetContext("tickMinutes") ?? 10);
+    const tickFn = new NodejsFunction(this, "TickFn", {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      entry: join(__dirname, "../src/http/tick.ts"),
+      handler: "handler",
+      // Well under the interval, so runs don't overlap in practice (overlap
+      // would still be safe: every advance and reveal is a conditional write).
+      timeout: Duration.minutes(2),
+      memorySize: 256,
+      environment: {
+        TABLE_NAME: table.tableName,
+        USER_POOL_ID: userPool.userPoolId,
+        SPOTIFY_SECRET_ID: spotifySecret.secretArn,
+      },
+      bundling: { format: OutputFormat.ESM, minify: false, target: "node22" },
+    });
+    table.grantReadWriteData(tickFn);
+    userPool.grant(tickFn, "cognito-idp:ListUsers"); // reveal results name submitters
+    spotifySecret.grantRead(tickFn); // closing submissions creates the Spotify playlist
+
+    new events.Rule(this, "TickSchedule", {
+      description: "SLK-01: advance timed league rounds on schedule",
+      schedule: events.Schedule.rate(Duration.minutes(tickMinutes)),
+      // A failed run isn't retried: the next tick picks up whatever is due.
+      targets: [new targets.LambdaFunction(tickFn, { retryAttempts: 0 })],
+    });
 
     // ---- API Gateway REST + Cognito authorizer ----
     const api = new apigateway.RestApi(this, "MusicLeagueApi", {

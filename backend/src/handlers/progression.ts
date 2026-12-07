@@ -1,6 +1,7 @@
-// Lazy round auto-advance for timed leagues. There's no scheduler: whenever a
-// league is read (listMyLeagues, getLeagueDetail — the round-level reads don't
-// advance) and right after a submission/ballot lands, we check
+// Round auto-advance for timed leagues. It runs whenever a league is read
+// (listMyLeagues, getLeagueDetail — the round-level reads don't advance),
+// right after a submission/ballot lands, and on the scheduled tick every few
+// minutes (handlers/tick.ts, SLK-01). On each run we check
 // whether the current phase should end and advance it — cascading through any
 // phases that all elapsed while nobody was looking. Manual leagues are a no-op.
 //

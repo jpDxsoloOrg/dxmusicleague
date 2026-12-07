@@ -314,7 +314,8 @@ head-to-head reveal below, with one in-place `points` increment per player inste
 A submitter's results are summed into one increment first (with `submissionsPerPlayer` > 1 one
 player has several, and a transaction can't touch a row twice; the 99-row cap counts players).
 Zero-point results bank nothing; negative totals (anti-votes) bank. Of two concurrent reveals
-(the owner's, or the timed auto-advance run by league reads, ballots and submissions) only the
+(the owner's, or the timed auto-advance run by league reads, ballots, submissions and the
+scheduled tick) only the
 one whose write lands banks; the loser re-reads the round strongly consistently and answers the
 same ranked list. A round where nobody scored is just the conditional round write. The payload
 is unchanged: the bare ranked array. **Pinned tally** (BUG-18): the claim also pins the per-song

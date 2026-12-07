@@ -144,7 +144,7 @@ async function splitByDone(
   };
 }
 
-function latestRound(rounds: Round[]): Round | undefined {
+export function latestRound(rounds: Round[]): Round | undefined {
   return [...rounds].sort((a, b) => b.index - a.index)[0];
 }
 

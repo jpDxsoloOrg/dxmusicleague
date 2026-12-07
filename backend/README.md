@@ -94,8 +94,9 @@ repositories:
   public discovery / preview / claim a spot, browse to spectate, leave / kick, regenerate the
   invite, settings, delete, rematch.
 - **Rounds** — create, and the `draft → submitting → previewing → voting` lifecycle (owner
-  PATCH, or the lazy auto-advance of timed leagues); a Spotify league's round playlist is made
-  when submissions close.
+  PATCH, or the auto-advance of timed leagues, which runs on league reads, submissions, ballots
+  and a scheduled tick every 10 minutes: `src/handlers/tick.ts`, an EventBridge rule in the CDK
+  stack); a Spotify league's round playlist is made when submissions close.
 - **Submissions** — submit (up to the league's songs per player), list your own, remove one,
   and the anonymized vote list.
 - **Ballots** — points ballots, head-to-head winner `picks`, and `my-ballot` for pre-fill,
@@ -125,4 +126,5 @@ head-to-head design notes are in
 | `src/http/routes.ts` | Transport-agnostic route table + matcher |
 | `src/http/local-server.ts` | Local dev adapter (Node http, mock store) |
 | `src/http/lambda.ts` | Production adapter (API Gateway proxy → Dynamo) |
+| `src/http/tick.ts` | Scheduled-tick Lambda (EventBridge → `handlers/tick.ts`): advances timed rounds on time |
 | `infra/` | CDK app + stack |
