@@ -23,7 +23,9 @@ webhook URL per channel, and the league owner pastes it into the app.
 6. In the app, open your league → **Settings → Slack**, paste the URL into that bot's
    field, click **Connect**, then **Send test message**.
 
-Both bots can post to the same channel or to different ones.
+Both bots can post to the same channel or to different ones. Every round update and
+Shame Post warning starts with `@channel`, so the whole channel is notified (test
+messages don't ping).
 
 ## The Shame Post
 

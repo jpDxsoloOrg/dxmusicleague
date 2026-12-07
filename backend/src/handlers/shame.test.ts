@@ -37,9 +37,12 @@ const OWNER = "u-me";
 const PLAYERS = ["u-me", "u-sarah", "u-james"];
 const status = (code: number) => (e: unknown) => e instanceof ApiError && e.statusCode === code;
 
-/** Whether `text` is one of a bucket's templates, filled in. Round ids are
- *  random, so which line a post uses varies; its bucket doesn't. */
-function fromBucket(text: string, phase: ShamePhase, urgency: ShameUrgency): boolean {
+/** Whether a post (after its @channel ping) is one of a bucket's templates,
+ *  filled in. Round ids are random, so which line a post uses varies; its
+ *  bucket doesn't. */
+function fromBucket(post: string, phase: ShamePhase, urgency: ShameUrgency): boolean {
+  if (!post.startsWith("<!channel> ")) return false;
+  const text = post.slice("<!channel> ".length);
   const escapeRe = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return SHAME_TEMPLATES[phase][urgency].some((line) =>
     new RegExp(`^${line.split(/\{\w+\}/).map(escapeRe).join(".*")}$`, "s").test(text),

@@ -685,7 +685,9 @@ export function HelpPage() {
               </li>
             </ol>
             <p>
-              Both bots can share a channel or use different ones. Once the League Bot is
+              Every post from either bot starts with <strong>@channel</strong>, so
+              everyone in the channel gets notified (test messages don't). Both bots
+              can share a channel or use different ones. Once the League Bot is
               connected, the <strong>Announce when…</strong> boxes switch each
               announcement on or off.
             </p>

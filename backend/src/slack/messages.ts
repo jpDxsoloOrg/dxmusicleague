@@ -8,7 +8,7 @@
 // messages can name everyone, because the reveal made the results public.
 
 import type { SlackMessage } from "../domain/slack.ts";
-import { slackEscape as esc } from "../domain/slack.ts";
+import { CHANNEL_PING, slackEscape as esc } from "../domain/slack.ts";
 import type { HeadToHeadResults, MatchupResult, RoundResult } from "../handlers/results.ts";
 
 export interface RoundContext {
@@ -44,7 +44,7 @@ const roundLabel = (ctx: RoundContext): string =>
   ctx.roundCount ? `Round ${ctx.roundIndex} of ${ctx.roundCount}` : `Round ${ctx.roundIndex}`;
 
 function build(ctx: RoundContext, lines: string[], button: string): SlackMessage {
-  const body = lines.filter(Boolean).join("\n");
+  const body = `${CHANNEL_PING} ${lines.filter(Boolean).join("\n")}`;
   const blocks: unknown[] = [
     { type: "section", text: { type: "mrkdwn", text: body } },
     { type: "context", elements: [{ type: "mrkdwn", text: `🎵 ${esc(ctx.leagueName)}` }] },
@@ -56,8 +56,8 @@ function build(ctx: RoundContext, lines: string[], button: string): SlackMessage
     });
   }
   // Slack reads the top-level `text` as mrkdwn too (it's what notifications
-  // show), so it carries the same escaped body: un-escaping it would turn a
-  // display name like "<!channel>" into a real ping.
+  // show), so it carries the same escaped body: un-escaping it would let a
+  // display name like "<!everyone>" ping alongside the bot's own @channel.
   return { text: body, blocks };
 }
 

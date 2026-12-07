@@ -122,6 +122,11 @@ export interface SlackNotice {
 }
 export const MAX_NOTICE_ATTEMPTS = 3;
 
+/** The @channel mention both bots open every post with, so the channel gets
+ *  notified. Only the bots add it: user text is escaped (`slackEscape`), so
+ *  nobody can smuggle one in through a name or theme. */
+export const CHANNEL_PING = "<!channel>";
+
 /** Escape user text for Slack mrkdwn: `&`, `<` and `>` are control
  *  characters, so an unescaped `<!channel>` in a league name would ping the
  *  whole channel. */

@@ -480,7 +480,9 @@ A failure is recorded on the notice and retried by the scheduled tick (≥ 5 min
 several phases at once announces only the phase it lands in. Before the reveal, messages name
 no songs, submitters or voters, and never head-to-head pairings. The results post names the
 top three songs (standard) or every matchup's outcome (head to head), and after the final round
-it names the champion. Links use the Lambda's `APP_URL` (the CloudFront site).
+it names the champion. Links use the Lambda's `APP_URL` (the CloudFront site). Every post from
+either bot (not the test message) opens with `<!channel>` (`CHANNEL_PING`); user text is always
+escaped, so that is the only mention a post can carry.
 
 **The Shame Post (SLK-04).** Deadline warnings on the second bot, naming who still owes
 songs (submitting) or a ballot (voting). Who gets named follows the who-voted panel: in a
