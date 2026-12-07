@@ -5,6 +5,10 @@ display_information:
   name: The Shame Post
   description: DX Music League's deadline watchdog. Submit your song or be named.
   background_color: "#b91c1c"
+features:
+  bot_user:
+    display_name: The Shame Post
+    always_online: false
 oauth_config:
   scopes:
     bot:

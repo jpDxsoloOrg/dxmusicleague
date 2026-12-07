@@ -291,7 +291,7 @@ test("head-to-head results list every matchup's outcome", () => {
   assert.match(unformatted(msg.text), /Co-champions: Ann and Cy \(3–1\)/);
 });
 
-test("names and themes are escaped for Slack, and links appear only when APP_URL is set", async () => {
+test("every post pings @channel once; names and themes are escaped; links appear only when APP_URL is set", async () => {
   const prev = process.env.APP_URL;
   process.env.APP_URL = "https://app.example/";
   try {
@@ -301,7 +301,8 @@ test("names and themes are escaped for Slack, and links appear only when APP_URL
     const blocks = JSON.stringify(f.sent[0]!.blocks);
     assert.ok(blocks.includes("&lt;!channel&gt; &amp; friends"), "no @channel ping from a theme");
     assert.ok(f.sent[0]!.text.includes("&lt;!channel&gt; &amp; friends"), "the notification text is escaped too");
-    assert.doesNotMatch(f.sent[0]!.text, /<!channel>/);
+    assert.ok(f.sent[0]!.text.startsWith("<!channel> "), "the bot pings @channel itself");
+    assert.equal(f.sent[0]!.text.match(/<!channel>/g)?.length, 1, "and the theme adds no second ping");
     assert.ok(blocks.includes(`"url":"https://app.example/leagues/${f.leagueId}"`));
   } finally {
     if (prev === undefined) delete process.env.APP_URL;

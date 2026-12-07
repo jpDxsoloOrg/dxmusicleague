@@ -24,7 +24,7 @@ import { ApiError, conflict, forbidden, notFound } from "../domain/errors.ts";
 import type { League, Round } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
 import type { SlackMessage } from "../domain/slack.ts";
-import { slackEscape } from "../domain/slack.ts";
+import { CHANNEL_PING, slackEscape } from "../domain/slack.ts";
 import type { ShamePhase, ShameTargets } from "../domain/shame.ts";
 import { SHAME_NOW_COOLDOWN_MS, shameSettings, shameTargets, shameText } from "../domain/shame.ts";
 import type { Deps } from "./leagues.ts";
@@ -80,7 +80,8 @@ async function shameMessage(
   slot: number,
 ): Promise<SlackMessage> {
   const names = await Promise.all(targets.named.map((id) => deps.users.getDisplayName(id)));
-  const text = shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: slackEscape });
+  const line = shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: slackEscape });
+  const text = `${CHANNEL_PING} ${line}`;
   return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }] };
 }
 

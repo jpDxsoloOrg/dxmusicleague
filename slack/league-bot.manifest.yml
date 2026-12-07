@@ -5,6 +5,10 @@ display_information:
   name: Music League Bot
   description: Round updates for your DX Music League. Submissions open, voting open, results in.
   background_color: "#6d28d9"
+features:
+  bot_user:
+    display_name: Music League Bot
+    always_online: false
 oauth_config:
   scopes:
     bot:
