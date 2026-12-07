@@ -17,6 +17,20 @@
 import type { League, LeagueSettings, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
 import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
+import type { ShamePostSettings } from "../../backend/src/domain/shame.ts";
+
+export interface SlackSettingsPatch {
+  leagueBotEvents?: Partial<LeagueBotEvents>;
+  shamePost?: Partial<ShamePostSettings>;
+}
+export interface ShameNowResult {
+  named: string[];
+  anonymous: number;
+}
+export interface MyShameStatus {
+  connected: boolean;
+  spared: boolean;
+}
 import type {
   BrowseLeagueSummary,
   CreateLeagueInput,
@@ -123,6 +137,13 @@ export interface DataClient {
   disconnectSlackBot(leagueId: string, bot: SlackBot): Promise<SlackStatus>;
   /** Post a test message through the bot. Rejects with Slack's reason. */
   testSlackBot(leagueId: string, bot: SlackBot): Promise<void>;
-  /** Switch League Bot announcements on/off per event (SLK-03). */
-  updateLeagueBotEvents(leagueId: string, events: Partial<LeagueBotEvents>): Promise<SlackStatus>;
+  /** League Bot events (SLK-03) and/or the Shame Post schedule (SLK-04). */
+  updateSlackSettings(leagueId: string, patch: SlackSettingsPatch): Promise<SlackStatus>;
+
+  // ---- The Shame Post (SLK-04) ----
+  /** Owner: post a Shame Post warning for the current round right now. */
+  shameNow(leagueId: string, roundId: string): Promise<ShameNowResult>;
+  /** Member: is the Shame Post connected, and have I chosen "Spare me"? */
+  getMyShameStatus(leagueId: string): Promise<MyShameStatus>;
+  setShameSpared(leagueId: string, spared: boolean): Promise<MyShameStatus>;
 }

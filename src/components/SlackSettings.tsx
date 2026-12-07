@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { data } from "../data";
 import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import { LEAGUE_BOT_EVENTS, SLACK_BOTS, SLACK_BOT_NAMES } from "../../backend/src/domain/slack.ts";
+import { SHAME_OFFSET_CHOICES } from "../../backend/src/domain/shame.ts";
 import "./SlackSettings.css";
 
 // League settings → Slack (SLK-02). The owner connects each of the league's
@@ -160,7 +161,7 @@ function SlackBotRow({
                 onChange={(e) => {
                   const on = e.target.checked;
                   void run("settings", async () => {
-                    onStatus(await data.updateLeagueBotEvents(leagueId, { [ev]: on }));
+                    onStatus(await data.updateSlackSettings(leagueId, { leagueBotEvents: { [ev]: on } }));
                     return null;
                   });
                 }}
@@ -168,6 +169,58 @@ function SlackBotRow({
               {EVENT_LABELS[ev]}
             </label>
           ))}
+        </fieldset>
+      )}
+
+      {bot === "shamePost" && mine.connected && !editing && (
+        <fieldset className="slack-events">
+          <legend className="setting-label slack-events-legend">Deadline warnings</legend>
+          <label className="slack-event">
+            <input
+              type="checkbox"
+              checked={status.shamePostSettings.enabled}
+              disabled={busy !== null}
+              onChange={(e) => {
+                const on = e.target.checked;
+                void run("settings", async () => {
+                  onStatus(await data.updateSlackSettings(leagueId, { shamePost: { enabled: on } }));
+                  return null;
+                });
+              }}
+            />
+            Warn automatically before each deadline
+          </label>
+          {status.shamePostSettings.enabled && (
+            <div className="slack-offsets" role="group" aria-label="Hours before the deadline">
+              {SHAME_OFFSET_CHOICES.map((h) => {
+                const offsets = status.shamePostSettings.offsetsHours;
+                const checked = offsets.includes(h);
+                const locked = (checked && offsets.length === 1) || (!checked && offsets.length >= 5);
+                return (
+                  <label key={h} className="slack-event slack-offset">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={busy !== null || locked}
+                      onChange={(e) => {
+                        const next = e.target.checked ? [...offsets, h] : offsets.filter((o) => o !== h);
+                        void run("settings", async () => {
+                          onStatus(await data.updateSlackSettings(leagueId, { shamePost: { offsetsHours: next } }));
+                          return null;
+                        });
+                      }}
+                    />
+                    {h}h before
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          <p className="field-hint">
+            Automatic warnings need a league with deadlines. In any league you can also press{" "}
+            <strong>📣 Shame now</strong> on the round page. Members can choose “Spare me” on the league page to be
+            counted but not named.
+          </p>
         </fieldset>
       )}
 

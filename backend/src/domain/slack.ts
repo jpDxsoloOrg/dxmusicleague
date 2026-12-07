@@ -11,6 +11,9 @@
 // response ever carries it, owner included. Clients only see `SlackBotStatus`,
 // which has a short hint of the URL's last characters.
 
+import type { ShamePostSettings } from "./shame.ts";
+import { shameSettings } from "./shame.ts";
+
 export const SLACK_BOTS = ["leagueBot", "shamePost"] as const;
 export type SlackBot = (typeof SLACK_BOTS)[number];
 
@@ -34,6 +37,10 @@ export interface SlackConnection {
   shamePost?: SlackWebhook;
   /** Which round events the League Bot announces (SLK-03). Absent keys are on. */
   leagueBotEvents?: Partial<LeagueBotEvents>;
+  /** The Shame Post's warning schedule (SLK-04). Absent → defaults. */
+  shamePostSettings?: Partial<ShamePostSettings>;
+  /** Members who chose "Spare me": counted by the Shame Post, never named (SLK-04). */
+  shameOptOuts?: string[];
 }
 
 /** The round events the League Bot can announce (SLK-03). All on by default. */
@@ -63,7 +70,10 @@ export interface SlackBotStatus {
   connectedAt?: string;
 }
 
-export type SlackStatus = Record<SlackBot, SlackBotStatus> & { leagueBotEvents: LeagueBotEvents };
+export type SlackStatus = Record<SlackBot, SlackBotStatus> & {
+  leagueBotEvents: LeagueBotEvents;
+  shamePostSettings: ShamePostSettings;
+};
 
 // https://hooks.slack.com/services/T…/B…/secret — the only shape accepted, so a
 // stored URL can never point the server's outbound post anywhere but Slack.
@@ -84,7 +94,12 @@ export function webhookHint(url: string): string {
 export function slackStatus(conn: SlackConnection | undefined): SlackStatus {
   const one = (hook: SlackWebhook | undefined): SlackBotStatus =>
     hook ? { connected: true, hint: webhookHint(hook.webhookUrl), connectedAt: hook.connectedAt } : { connected: false };
-  return { leagueBot: one(conn?.leagueBot), shamePost: one(conn?.shamePost), leagueBotEvents: leagueBotEvents(conn) };
+  return {
+    leagueBot: one(conn?.leagueBot),
+    shamePost: one(conn?.shamePost),
+    leagueBotEvents: leagueBotEvents(conn),
+    shamePostSettings: shameSettings(conn?.shamePostSettings),
+  };
 }
 
 /** A Slack message: plain-text fallback plus optional Block Kit blocks. */

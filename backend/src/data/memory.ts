@@ -9,6 +9,7 @@ import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import { roundSettled } from "../domain/matchups.ts";
 import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
+import type { ShamePostSettings } from "../domain/shame.ts";
 import type { Repository, UserDirectory } from "./repository.ts";
 import { headToHeadSeed } from "./seedHeadToHead.ts";
 
@@ -320,6 +321,19 @@ export class MemoryRepository implements Repository {
   async setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void> {
     const conn: SlackConnection = this.slack.get(leagueId) ?? { leagueId };
     conn.leagueBotEvents = { ...events };
+    this.slack.set(leagueId, conn);
+  }
+  async setShamePostSettings(leagueId: string, settings: ShamePostSettings): Promise<void> {
+    const conn: SlackConnection = this.slack.get(leagueId) ?? { leagueId };
+    conn.shamePostSettings = { enabled: settings.enabled, offsetsHours: [...settings.offsetsHours] };
+    this.slack.set(leagueId, conn);
+  }
+  async setShameOptOut(leagueId: string, userId: string, spared: boolean): Promise<void> {
+    const conn: SlackConnection = this.slack.get(leagueId) ?? { leagueId };
+    const set = new Set(conn.shameOptOuts ?? []);
+    if (spared) set.add(userId);
+    else set.delete(userId);
+    conn.shameOptOuts = [...set];
     this.slack.set(leagueId, conn);
   }
   async claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean> {

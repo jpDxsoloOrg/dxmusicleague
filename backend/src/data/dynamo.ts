@@ -34,6 +34,7 @@ import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from ".
 import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
+import type { ShamePostSettings } from "../domain/shame.ts";
 import type { Repository } from "./repository.ts";
 
 const index4 = (n: number) => String(n).padStart(4, "0");
@@ -762,6 +763,13 @@ export class DynamoRepository implements Repository {
     }
     const events = it.leagueBotEvents as Partial<LeagueBotEvents> | undefined;
     if (events && typeof events === "object") conn.leagueBotEvents = { ...events };
+    const shame = it.shamePostSettings as Partial<ShamePostSettings> | undefined;
+    if (shame && typeof shame === "object") {
+      conn.shamePostSettings = { ...shame, ...(Array.isArray(shame.offsetsHours) ? { offsetsHours: shame.offsetsHours.map(Number) } : {}) };
+    }
+    // A string set reads back as a Set from the document client.
+    const spared = it.shameOptOuts as Set<string> | string[] | undefined;
+    if (spared) conn.shameOptOuts = [...spared];
     return conn;
   }
   async setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void> {
@@ -789,6 +797,34 @@ export class DynamoRepository implements Repository {
         Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
         UpdateExpression: "SET leagueBotEvents = :ev, entity = :e, leagueId = :lid",
         ExpressionAttributeValues: { ":ev": { ...events }, ":e": "slack", ":lid": leagueId },
+      }),
+    );
+  }
+
+  async setShamePostSettings(leagueId: string, settings: ShamePostSettings): Promise<void> {
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: "SET shamePostSettings = :s, entity = :e, leagueId = :lid",
+        ExpressionAttributeValues: {
+          ":s": { enabled: settings.enabled, offsetsHours: [...settings.offsetsHours] },
+          ":e": "slack",
+          ":lid": leagueId,
+        },
+      }),
+    );
+  }
+  async setShameOptOut(leagueId: string, userId: string, spared: boolean): Promise<void> {
+    // ADD / DELETE on a string set: atomic, so concurrent toggles don't race.
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: spared
+          ? "ADD shameOptOuts :u SET entity = :e, leagueId = :lid"
+          : "DELETE shameOptOuts :u SET entity = :e, leagueId = :lid",
+        ExpressionAttributeValues: { ":u": new Set([userId]), ":e": "slack", ":lid": leagueId },
       }),
     );
   }

@@ -11,6 +11,7 @@ import * as voting from "../handlers/voting.ts";
 import * as matchups from "../handlers/matchups.ts";
 import * as providers from "../handlers/providers.ts";
 import * as slack from "../handlers/slack.ts";
+import * as shame from "../handlers/shame.ts";
 
 export interface RouteRequest {
   /** The authenticated caller's user id (Cognito `sub`, or a dev stub locally). */
@@ -141,11 +142,27 @@ export function buildRoutes(deps: Deps): Route[] {
       handler: (req) => slack.getSlackStatus(deps, req.caller, req.params.leagueId!),
     },
     {
-      // Which round events the League Bot announces (SLK-03).
+      // League Bot events (SLK-03) and the Shame Post schedule (SLK-04).
       method: "PATCH",
       pattern: "/leagues/:leagueId/slack",
-      handler: (req) =>
-        slack.updateLeagueBotEvents(deps, req.caller, req.params.leagueId!, asRecord(req.body).leagueBotEvents),
+      handler: (req) => slack.updateSlackSettings(deps, req.caller, req.params.leagueId!, asRecord(req.body)),
+    },
+    {
+      // A member's own Shame Post status and "Spare me" (SLK-04).
+      method: "GET",
+      pattern: "/leagues/:leagueId/shame/me",
+      handler: (req) => shame.getMyShameStatus(deps, req.caller, req.params.leagueId!),
+    },
+    {
+      method: "PUT",
+      pattern: "/leagues/:leagueId/shame/me",
+      handler: (req) => shame.setMyShameOptOut(deps, req.caller, req.params.leagueId!, asRecord(req.body).spared),
+    },
+    {
+      // Owner: "📣 Shame now" (SLK-04).
+      method: "POST",
+      pattern: "/rounds/:roundId/shame",
+      handler: (req) => shame.shameNow(deps, req.caller, req.params.roundId!),
     },
     {
       method: "PUT",

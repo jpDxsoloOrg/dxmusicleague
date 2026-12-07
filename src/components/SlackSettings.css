@@ -59,3 +59,6 @@
 @media (max-width: 640px) {
   .slack-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+.slack-offsets { display: flex; flex-wrap: wrap; gap: 8px 14px; flex-basis: 100%; padding-left: 24px; }
+.slack-offset { font-size: 13px; }
+.slack-events .field-hint { flex-basis: 100%; margin: 4px 0 0; }

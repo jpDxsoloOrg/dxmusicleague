@@ -8,9 +8,11 @@
 // instantly.
 
 import type { League, Round, RoundStatus, Submission } from "../domain/types";
+import { leagueFormat } from "../domain/types";
 import type { Track } from "../music";
-import type { CreateRoundInput, DataClient, EditableLeagueSettings } from "./client";
-import type { LeagueBotEvents, SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
+import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ShameNowResult, SlackSettingsPatch } from "./client";
+import type { SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
+import { SHAME_NOW_COOLDOWN_MS, parseShameOffsets, shameSettings, shameText } from "../../backend/src/domain/shame.ts";
 import { LEAGUE_BOT_EVENTS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
 import {
   advanceHeadToHeadRound,
@@ -264,18 +266,86 @@ export class MockClient implements DataClient {
     if (!hook) throw new Error(`${SLACK_BOT_NAMES[bot]} isn't connected yet.`);
     console.log(`[mock slack → ${SLACK_BOT_NAMES[bot]} …${hook.webhookUrl.slice(-4)}] test message`);
   }
-  async updateLeagueBotEvents(leagueId: string, patch: Partial<LeagueBotEvents>): Promise<SlackStatus> {
+  async updateSlackSettings(leagueId: string, patch: SlackSettingsPatch): Promise<SlackStatus> {
     this.slackOwner(leagueId);
     const conn = this.slack.get(leagueId) ?? { leagueId };
-    const events = leagueBotEvents(conn);
-    for (const key of LEAGUE_BOT_EVENTS) {
-      const v = patch[key];
-      if (v === undefined) continue;
-      if (typeof v !== "boolean") throw new Error(`${key} must be true or false.`);
-      events[key] = v;
+    if (patch.leagueBotEvents) {
+      const events = leagueBotEvents(conn);
+      for (const key of LEAGUE_BOT_EVENTS) {
+        const v = patch.leagueBotEvents[key];
+        if (v === undefined) continue;
+        if (typeof v !== "boolean") throw new Error(`${key} must be true or false.`);
+        events[key] = v;
+      }
+      conn.leagueBotEvents = events;
     }
-    conn.leagueBotEvents = events;
+    if (patch.shamePost) {
+      const shame = shameSettings(conn.shamePostSettings);
+      if (patch.shamePost.enabled !== undefined) shame.enabled = patch.shamePost.enabled;
+      if (patch.shamePost.offsetsHours !== undefined) {
+        const offsets = parseShameOffsets(patch.shamePost.offsetsHours);
+        if (!offsets) throw new Error("Warning times must be 1 to 5 whole hours, each between 1 and 168.");
+        shame.offsetsHours = offsets;
+      }
+      conn.shamePostSettings = shame;
+    }
     this.slack.set(leagueId, conn);
     return slackStatus(conn);
+  }
+
+  // ---- The Shame Post (SLK-04): same rules as backend/src/handlers/shame.ts,
+  // logged to the console instead of posted. ----
+  private shameCooldown = new Map<string, number>();
+  async shameNow(leagueId: string, roundId: string): Promise<ShameNowResult> {
+    this.slackOwner(leagueId);
+    const detail = getLeagueDetail(leagueId)!;
+    const round = detail.rounds.find((r) => r.id === roundId);
+    if (!round) throw new Error("That round doesn't exist.");
+    const phase = round.status === "submitting" || round.status === "voting" ? round.status : undefined;
+    if (!phase || round.id !== detail.currentRound?.id) {
+      throw new Error("The Shame Post only works while a round is taking songs or votes.");
+    }
+    const conn = this.slack.get(leagueId);
+    if (!conn?.shamePost) throw new Error("Connect the Shame Post in League settings → Slack first.");
+    const progress = phase === "submitting" ? detail.submissionProgress : detail.votingProgress;
+    const waiting = progress?.waiting ?? [];
+    const spared = new Set(conn.shameOptOuts ?? []);
+    // Head-to-head voting: the panel can't always name voters, so the post never does here.
+    const nameable = !(phase === "voting" && leagueFormat(detail.league) === "headToHead");
+    const stragglerCount = nameable ? waiting.length : Math.max(0, (progress?.totalCount ?? 0) - (progress?.doneCount ?? 0));
+    const named = nameable ? waiting.filter((u) => !spared.has(u.id)).map((u) => u.displayName) : [];
+    const anonymous = stragglerCount - named.length;
+    if (stragglerCount === 0) throw new Error("Everyone's in. The Shame Post has nobody to shame.");
+    const key = `${roundId}:${phase}`;
+    const last = this.shameCooldown.get(key);
+    if (last !== undefined && Date.now() - last < SHAME_NOW_COOLDOWN_MS) {
+      throw new Error("The Shame Post already went off for this phase in the last few hours. Give them a moment.");
+    }
+    this.shameCooldown.set(key, Date.now());
+    const deadline = detail.league.progression === "timed"
+      ? (phase === "submitting" ? round.submissionDeadline : round.voteDeadline)
+      : undefined;
+    const msLeft = deadline ? Math.max(0, new Date(deadline).getTime() - Date.now()) : undefined;
+    const text = shameText({ roundId, phase, theme: round.theme, names: named, anonymous, msLeft, slot: 0 });
+    console.log(`[mock slack → The Shame Post …${conn.shamePost.webhookUrl.slice(-4)}] ${text}`);
+    return { named, anonymous };
+  }
+  private shameMember(leagueId: string): void {
+    const detail = getLeagueDetail(leagueId);
+    if (!detail) throw new Error("That league doesn't exist.");
+    if (!detail.league.memberIds.includes(currentUser.id)) throw new Error("Only league members can do that.");
+  }
+  async getMyShameStatus(leagueId: string): Promise<MyShameStatus> {
+    this.shameMember(leagueId);
+    const conn = this.slack.get(leagueId);
+    return { connected: Boolean(conn?.shamePost), spared: (conn?.shameOptOuts ?? []).includes(currentUser.id) };
+  }
+  async setShameSpared(leagueId: string, spared: boolean): Promise<MyShameStatus> {
+    this.shameMember(leagueId);
+    const conn = this.slack.get(leagueId) ?? { leagueId };
+    const others = (conn.shameOptOuts ?? []).filter((id) => id !== currentUser.id);
+    conn.shameOptOuts = spared ? [...others, currentUser.id] : others;
+    this.slack.set(leagueId, conn);
+    return this.getMyShameStatus(leagueId);
   }
 }

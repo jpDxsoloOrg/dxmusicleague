@@ -8,6 +8,7 @@ import type { Ballot, League, LeagueSettings, Round, Submission } from "../domai
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
+import type { ShamePostSettings } from "../domain/shame.ts";
 
 export interface Repository {
   // ---- Leagues ----
@@ -186,6 +187,11 @@ export interface Repository {
   setSlackWebhook(leagueId: string, bot: SlackBot, webhookUrl: string | null, at: string): Promise<void>;
   /** Replace which round events the League Bot announces (SLK-03). */
   setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void>;
+  /** Replace the Shame Post's warning schedule (SLK-04). */
+  setShamePostSettings(leagueId: string, settings: ShamePostSettings): Promise<void>;
+  /** Add (`spared`) or remove a member's "Spare me" opt-out (SLK-04). One
+   *  atomic set update, so two members toggling at once don't lose either. */
+  setShameOptOut(leagueId: string, userId: string, spared: boolean): Promise<void>;
 
   // ---- Once-only Slack posts (SLK-03/04) ----
   /** Claim the right to send the post `key` for this round: creates its

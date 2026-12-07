@@ -38,8 +38,8 @@ browse): a filtered `Scan` for the league META rows (`scanLeagues` in
 | Vote ballot | `ROUND#<roundId>` | `BALLOT#<voterId>` | `allocations{subId:pts}, downvotes{subId:n}, comments{subId:text}, castAt`; head-to-head: `picks{matchupId:subId}` with `allocations` empty |
 | Standing | `LEAGUE#<leagueId>` | `STANDING#<userId>` | `points` (running season total); `wins, losses, draws` (head-to-head record — absent on older rows, read as 0) |
 | Invite code | `INVITE#<code>` | `META` | `leagueId` |
-| Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02). `leagueBotEvents{roundOpen, listening, voting, results}` (SLK-03) |
-| Slack notice | `ROUND#<roundId>` | `NOTICE#<key>` | `status (pending/sent/failed), attempts, updatedAt, error`: the once-only claim for one Slack post, e.g. `leagueBot:voting` (SLK-03) |
+| Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02). `leagueBotEvents{roundOpen, listening, voting, results}` (SLK-03). `shamePostSettings{enabled, offsetsHours}`, `shameOptOuts` (string set of user ids) (SLK-04) |
+| Slack notice | `ROUND#<roundId>` | `NOTICE#<key>` | `status (pending/sent/failed), attempts, updatedAt, error`: the once-only claim for one Slack post, e.g. `leagueBot:voting` (SLK-03), `shamePost:voting:6h` or `shamePost:submitting:now:<6h window>` (SLK-04) |
 
 `index4` = zero-padded round number (`ROUND#0001`) so rounds sort in order within the league
 partition.
@@ -462,8 +462,10 @@ it**. Every route answers `SlackStatus`:
   connected, and **502** with Slack's reason (e.g. `channel_is_archived`) if Slack refused it or
   didn't answer within 3 s.
 
-- `PATCH /leagues/{id}/slack` `{ leagueBotEvents: { roundOpen?, listening?, voting?, results? } }`:
-  switch League Bot announcements on or off per event (all on by default). Only booleans are accepted.
+- `PATCH /leagues/{id}/slack` `{ leagueBotEvents?: { roundOpen?, listening?, voting?, results? }, shamePost?: { enabled?, offsetsHours? } }`:
+  switch League Bot announcements on or off per event (all on by default), and set the Shame
+  Post's automatic warnings (on by default, at `[24, 6, 1]` hours). `offsetsHours` takes 1–5
+  whole hours between 1 and 168; anything else is a 400.
 
 Deleting the league deletes the `SLACK#` item too.
 
@@ -479,6 +481,24 @@ several phases at once announces only the phase it lands in. Before the reveal, 
 no songs, submitters or voters, and never head-to-head pairings. The results post names the
 top three songs (standard) or every matchup's outcome (head to head), and after the final round
 it names the champion. Links use the Lambda's `APP_URL` (the CloudFront site).
+
+**The Shame Post (SLK-04).** Deadline warnings on the second bot, naming who still owes
+songs (submitting) or a ballot (voting). Who gets named follows the who-voted panel: in a
+head-to-head round where the panel can't name voters (`votersNameable` false), the post gives
+only a count. Members who chose "Spare me" are counted, not named. No post goes out when
+nobody is late. The text comes from `backend/src/domain/shame.ts`: 64 templates, with the tone
+picked by the time left, mrkdwn escaped.
+
+- *Automatic (timed leagues).* The scheduled tick's `shamePostHook` posts once per offset
+  (`NOTICE#shamePost:<phase>:<h>h`). Only offsets that fall inside the phase count. If several
+  are due at once, only the most urgent posts, and nothing posts after the deadline.
+- `POST /rounds/{roundId}/shame`: the owner's "📣 Shame now", in any league →
+  `{ named: string[], anonymous }`. It answers 409 when the round isn't submitting or voting,
+  when the Shame Post isn't connected, when nobody is late, or when it already posted for this
+  phase in the current 6-hour window (a failed attempt may be retried). It answers 502 with
+  Slack's reason if the post fails.
+- `GET /leagues/{id}/shame/me` → `{ connected, spared }`, and `PUT` with `{ spared: boolean }`:
+  a member's own "Spare me". Members only, and it never reveals anyone else's choice.
 
 ### Music provider proxy
 
