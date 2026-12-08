@@ -6,8 +6,8 @@
 // anything that goes wrong here (no API key, a timeout, a refusal, a line
 // that breaks the rules in `acceptLine`) just means a template is used.
 
-import Anthropic from "@anthropic-ai/sdk";
-import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import type { Claude } from "./claude.ts";
+import { claudeFromEnv } from "./claude.ts";
 import type { ShamePhase, ShameUrgency } from "../domain/shame.ts";
 import { SHAME_TEMPLATES } from "../domain/shame.ts";
 
@@ -27,7 +27,6 @@ export interface ShameWriter {
   write(request: ShameLineRequest): Promise<string>;
 }
 
-const MODEL = "claude-opus-5-5";
 /** The Shame Now button waits on this inside a 15-second API Lambda, next to
  *  a Slack post of up to 3 seconds. */
 const TIMEOUT_MS = 8000;
@@ -79,36 +78,11 @@ export function acceptLine(raw: string): string | undefined {
   return line;
 }
 
-/** The production writer: Claude, with the API key from Secrets Manager. */
-export function anthropicShameWriter(secretId: string): ShameWriter {
-  let client: Promise<Anthropic> | undefined;
-  const getClient = (): Promise<Anthropic> => {
-    client ??= (async () => {
-      const res = await new SecretsManagerClient({}).send(new GetSecretValueCommand({ SecretId: secretId }));
-      const apiKey = (res.SecretString ?? "").trim();
-      if (!apiKey.startsWith("sk-ant-")) throw new Error("The Anthropic API key secret isn't set.");
-      return new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 0 });
-    })();
-    client.catch(() => {
-      client = undefined; // try the secret again next time
-    });
-    return client;
-  };
-
+/** The production writer, on the shared Claude client. */
+export function claudeShameWriter(claude: Claude): ShameWriter {
   return {
     async write(request) {
-      const anthropic = await getClient();
-      const response = await anthropic.beta.messages.create({
-        model: MODEL,
-        max_tokens: 2000,
-        output_config: { effort: "low" },
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        system: SYSTEM,
-        messages: [{ role: "user", content: userPrompt(request) }],
-      });
-      if (response.stop_reason !== "end_turn") throw new Error(`No line (stop reason ${response.stop_reason}).`);
-      const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+      const text = await claude.ask({ system: SYSTEM, prompt: userPrompt(request), timeoutMs: TIMEOUT_MS, maxTokens: 2000 });
       const line = acceptLine(text);
       if (!line) throw new Error("The line broke the rules.");
       return line;
@@ -116,14 +90,10 @@ export function anthropicShameWriter(secretId: string): ShameWriter {
   };
 }
 
-let envWriter: ShameWriter | undefined;
-
-/** `deps.shameWriter` if set (tests), else the Claude writer when
- *  ANTHROPIC_SECRET_ID is configured (the Lambdas), else none (templates). */
+/** `deps.shameWriter` if set (tests), else Claude when a key is configured
+ *  (the Lambdas), else none (templates). */
 export function shameWriterFor(deps: { shameWriter?: ShameWriter }): ShameWriter | undefined {
   if (deps.shameWriter) return deps.shameWriter;
-  const secretId = process.env.ANTHROPIC_SECRET_ID;
-  if (!secretId) return undefined;
-  envWriter ??= anthropicShameWriter(secretId);
-  return envWriter;
+  const claude = claudeFromEnv();
+  return claude && claudeShameWriter(claude);
 }

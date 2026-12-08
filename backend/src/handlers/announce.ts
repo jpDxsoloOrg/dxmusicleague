@@ -38,6 +38,9 @@ import { roundResults } from "./results.ts";
 import type { TickHook } from "./tick.ts";
 import { slackTransport } from "../slack/transport.ts";
 import { leagueUrl } from "../slack/links.ts";
+import type { AnnouncementJob } from "../slack/handoff.ts";
+import { announcementHandoff } from "../slack/handoff.ts";
+import { aiRoundMessage } from "./stories.ts";
 import type { RoundContext, SeasonWrap } from "../slack/messages.ts";
 import {
   headToHeadResultsMessage,
@@ -83,9 +86,38 @@ export async function announceRoundStatus(deps: Deps, league: League, round: Rou
     const hook = conn?.leagueBot;
     if (!hook || !leagueBotEvents(conn)[event]) return;
     if (!(await deps.repo.claimSlackNotice(round.id, key, nowIso()))) return; // someone else announced it
-    await sendClaimed(deps, round.id, key, hook.webhookUrl, () => renderRoundMessage(deps, league, round));
+    // The AI-written post is slow, so a request hands it to the background
+    // worker. If that fails, the fixed message goes out right here instead.
+    const handoff = announcementHandoff(deps);
+    if (handoff) {
+      try {
+        await handoff({ roundId: round.id, status: round.status });
+        return;
+      } catch (err) {
+        console.error(`Couldn't hand off ${key} for round ${round.id}; posting the fixed message:`, err);
+      }
+    }
+    await sendClaimed(deps, round.id, key, hook.webhookUrl, () =>
+      renderRoundMessage(deps, league, round, round.status, { ai: !handoff }),
+    );
   } catch (err) {
     console.error(`Slack announcement ${key} for round ${round.id} failed:`, err);
+  }
+}
+
+/** The background worker's half of a hand-off (the tick Lambda runs it):
+ *  write and post the claimed notice. Never throws. */
+export async function runAnnouncementJob(deps: Deps, job: AnnouncementJob): Promise<void> {
+  const key = leagueBotNoticeKey(job.status);
+  try {
+    const round = await deps.repo.getRound(job.roundId);
+    const league = round && (await deps.repo.getLeague(round.leagueId));
+    const hook = league && (await deps.repo.getSlackConnection(league.id))?.leagueBot;
+    const notice = await deps.repo.getSlackNotice(job.roundId, key);
+    if (!round || !league || !hook || notice?.status !== "pending") return;
+    await sendClaimed(deps, round.id, key, hook.webhookUrl, () => renderRoundMessage(deps, league, round, job.status));
+  } catch (err) {
+    console.error(`Background announcement ${key} for round ${job.roundId} failed:`, err);
   }
 }
 
@@ -123,10 +155,24 @@ export function roundContext(league: League, round: Round): RoundContext {
   };
 }
 
-/** The message for the phase `round` is in now. */
-export async function renderRoundMessage(deps: Deps, league: League, round: Round): Promise<SlackMessage> {
+/** How long a background announcement waits for the AI-written version. */
+export const ANNOUNCE_AI_TIMEOUT_MS = 45_000;
+
+/** The message announcing `status`: AI-written when a writer is available
+ *  (and `ai` isn't false), otherwise, or if that fails, the fixed one. */
+export async function renderRoundMessage(
+  deps: Deps,
+  league: League,
+  round: Round,
+  status: RoundStatus = round.status,
+  opts: { ai?: boolean } = {},
+): Promise<SlackMessage> {
   const ctx = roundContext(league, round);
-  switch (round.status) {
+  if (opts.ai !== false) {
+    const written = await aiRoundMessage(deps, league, round, ctx, { status, timeoutMs: ANNOUNCE_AI_TIMEOUT_MS });
+    if (written) return written;
+  }
+  switch (status) {
     case "submitting":
       return roundOpenMessage(ctx, round.submissionDeadline);
     case "previewing":

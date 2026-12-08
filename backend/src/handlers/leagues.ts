@@ -14,6 +14,8 @@ import { ballotAuthorVisible, memberSongCount, membersWithAllSongs, membersWithB
 import type { Repository, UserDirectory } from "../data/repository.ts";
 import type { SlackTransport } from "../slack/transport.ts";
 import type { ShameWriter } from "../ai/shameWriter.ts";
+import type { PostWriter } from "../ai/postWriter.ts";
+import type { AnnouncementHandoff } from "../slack/handoff.ts";
 import { autoAdvanceRound } from "./progression.ts";
 import { loadVotingTurnout } from "./matchups.ts";
 
@@ -32,6 +34,12 @@ export interface Deps {
   /** Writes Shame Post lines with Claude. Unset → `shameWriterFor` uses
    *  Claude when ANTHROPIC_SECRET_ID is set, otherwise the templates. */
   shameWriter?: ShameWriter;
+  /** Writes League Bot posts with Claude; same fallback rule (`postWriterFor`). */
+  postWriter?: PostWriter;
+  /** Hands a League Bot announcement to a background worker, so a phase
+   *  change never waits on the AI. Unset → `announcementHandoff` uses the
+   *  tick Lambda when ANNOUNCE_FUNCTION_NAME is set, otherwise posts inline. */
+  handoff?: AnnouncementHandoff;
 }
 
 // ---- view models (mirror src/data/mock.ts) ----

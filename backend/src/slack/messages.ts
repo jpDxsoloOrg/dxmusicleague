@@ -61,6 +61,33 @@ function build(ctx: RoundContext, lines: string[], button: string): SlackMessage
   return { text: body, blocks };
 }
 
+/** Slack refuses a section longer than this. */
+const SECTION_LIMIT = 3000;
+
+/** A multi-paragraph post (the AI-written ones): @channel, the paragraphs in
+ *  as few sections as fit, the league name, and the button to the league. */
+export function storyBody(ctx: RoundContext, paragraphs: string[], button: string): SlackMessage {
+  const parts = paragraphs.filter(Boolean);
+  parts[0] = `${CHANNEL_PING} ${parts[0] ?? ""}`;
+  const sections: string[] = [];
+  for (const part of parts) {
+    const last = sections.at(-1);
+    if (last !== undefined && last.length + 2 + part.length <= SECTION_LIMIT) sections[sections.length - 1] = `${last}\n\n${part}`;
+    else sections.push(part.slice(0, SECTION_LIMIT));
+  }
+  const blocks: unknown[] = [
+    ...sections.map((text) => ({ type: "section", text: { type: "mrkdwn", text } })),
+    { type: "context", elements: [{ type: "mrkdwn", text: `🎵 ${esc(ctx.leagueName)}` }] },
+  ];
+  if (ctx.link) {
+    blocks.push({
+      type: "actions",
+      elements: [{ type: "button", text: { type: "plain_text", text: button, emoji: true }, url: ctx.link }],
+    });
+  }
+  return { text: parts.join("\n\n"), blocks };
+}
+
 const header = (emoji: string, ctx: RoundContext, what: string): string =>
   `${emoji} *${roundLabel(ctx)}: "${esc(ctx.theme)}"* ${what}`;
 
@@ -139,7 +166,7 @@ export function standardResultsMessage(ctx: RoundContext, results: RoundResult[]
   );
 }
 
-function matchupLine(m: MatchupResult): string | undefined {
+export function matchupLine(m: MatchupResult): string | undefined {
   const a = esc(m.a.player.displayName);
   const b = esc(m.b.player.displayName);
   switch (m.outcome) {

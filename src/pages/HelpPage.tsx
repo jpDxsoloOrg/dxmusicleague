@@ -642,7 +642,9 @@ export function HelpPage() {
                 Announces the round: when submissions open, when listening starts, when
                 voting opens and when results are in (with the top three, or every
                 matchup's winner in head-to-head). After the final round it names the
-                champion. Before the reveal it never says who submitted what. The
+                champion. Each post is written fresh by AI in a host's voice, themed to the
+                round, while the scores, standings and deadlines in it come straight from
+                the league. Before the reveal it never says who submitted what. The
                 owner can also press <strong>⏰ Send reminder</strong> in the owner
                 controls while a round is taking songs or votes: it posts how many people
                 still need to submit or vote (no names) and the deadline. It can go out
