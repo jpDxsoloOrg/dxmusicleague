@@ -9,10 +9,10 @@
 
 import type { League, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
-import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ShameNowResult, SlackSettingsPatch } from "./client";
+import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ReminderResult, ShameNowResult, SlackSettingsPatch } from "./client";
 import type { SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
 import { SHAME_NOW_COOLDOWN_MS, parseShameOffsets, shameSettings, shameText } from "../../backend/src/domain/shame.ts";
-import { LEAGUE_BOT_EVENTS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
+import { LEAGUE_BOT_EVENTS, REMINDER_COOLDOWN_MS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
 import {
   advanceHeadToHeadRound,
   assertCanCreateHeadToHeadRound,
@@ -296,6 +296,30 @@ export class MockClient implements DataClient {
   // ---- The Shame Post (SLK-04): same rules as backend/src/handlers/shame.ts,
   // logged to the console instead of posted. ----
   private shameCooldown = new Map<string, number>();
+  private reminderCooldown = new Map<string, number>();
+  async sendReminder(leagueId: string, roundId: string): Promise<ReminderResult> {
+    this.slackOwner(leagueId);
+    const detail = getLeagueDetail(leagueId)!;
+    const round = detail.rounds.find((r) => r.id === roundId);
+    if (!round) throw new Error("That round doesn't exist.");
+    const phase = round.status === "submitting" || round.status === "voting" ? round.status : undefined;
+    if (!phase || round.id !== detail.currentRound?.id) {
+      throw new Error("Reminders only work while a round is taking songs or votes.");
+    }
+    const conn = this.slack.get(leagueId);
+    if (!conn?.leagueBot) throw new Error("Connect the Music League Bot in League settings → Slack first.");
+    const { named, anonymous } = getShameTargets(detail.league, round, phase, new Set());
+    const outstanding = named.length + anonymous;
+    if (outstanding === 0) throw new Error("Everyone's in. There's nobody to remind.");
+    const key = `${roundId}:${phase}`;
+    const last = this.reminderCooldown.get(key);
+    if (last !== undefined && Date.now() - last < REMINDER_COOLDOWN_MS) {
+      throw new Error("A reminder already went out for this phase in the last hour.");
+    }
+    this.reminderCooldown.set(key, Date.now());
+    console.log(`[mock slack → ${SLACK_BOT_NAMES.leagueBot} …${conn.leagueBot.webhookUrl.slice(-4)}] ⏰ Reminder: ${outstanding} still to ${phase === "submitting" ? "submit" : "vote"}.`);
+    return { outstanding };
+  }
   async shameNow(leagueId: string, roundId: string): Promise<ShameNowResult> {
     this.slackOwner(leagueId);
     const detail = getLeagueDetail(leagueId)!;

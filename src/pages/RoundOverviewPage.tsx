@@ -598,13 +598,44 @@ function OwnerRoundControl({
         <span className="owner-hint">⏱ Auto-advances when the timer ends or everyone's done — or move it on now.</span>
       )}
       {(status === "submitting" || status === "voting") && currentRound && (
-        <ShameNowButton leagueId={league.id} roundId={currentRound.id} />
+        <>
+          <ReminderButton leagueId={league.id} roundId={currentRound.id} />
+          <ShameNowButton leagueId={league.id} roundId={currentRound.id} />
+        </>
       )}
       {locksSeason && (
         <span className="owner-hint">🔒 Opening round 1 draws the schedule and closes the league to new players.</span>
       )}
       {error && <span className="owner-error">{error}</span>}
     </div>
+  );
+}
+
+/** The owner's "⏰ Send reminder": the League Bot posts how many still owe a
+ *  song or vote, naming nobody. The server refuses (with a readable reason)
+ *  when the bot isn't connected, everyone's in, or it went out in the last hour. */
+function ReminderButton({ leagueId, roundId }: { leagueId: string; roundId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const remind = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const { outstanding } = await data.sendReminder(leagueId, roundId);
+      setNote({ ok: true, text: `⏰ Reminder posted. ${outstanding} still to go.` });
+    } catch (err) {
+      setNote({ ok: false, text: err instanceof Error ? err.message : "Couldn't reach the League Bot." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="shame-now">
+      <button type="button" className="btn" disabled={busy} onClick={remind}>
+        {busy ? "Sending…" : "⏰ Send reminder"}
+      </button>
+      {note && <span className={note.ok ? "owner-hint" : "owner-error"} role="status">{note.text}</span>}
+    </span>
   );
 }
 

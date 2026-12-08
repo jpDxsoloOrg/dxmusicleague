@@ -96,6 +96,27 @@ export function votingMessage(ctx: RoundContext, voteBy?: string): SlackMessage 
   );
 }
 
+/** The owner's manual reminder: the round, how many still owe a song or a
+ *  vote (a count, never names), and the deadline. */
+export function reminderMessage(
+  ctx: RoundContext,
+  phase: "submitting" | "voting",
+  outstanding: number,
+  deadline?: string,
+): SlackMessage {
+  const people = outstanding === 1 ? "1 person still needs" : `${outstanding} people still need`;
+  const submitting = phase === "submitting";
+  return build(
+    ctx,
+    [
+      header("⏰", ctx, submitting ? "is still taking songs." : "is still open for voting."),
+      `Reminder: ${people} to ${submitting ? "submit a song" : "vote"}.`,
+      deadline ? `${submitting ? "Submissions close" : "Voting closes"} *${slackDate(deadline)}*.` : "",
+    ],
+    submitting ? "Submit a song" : "Vote",
+  );
+}
+
 const pts = (n: number) => `${n} ${Math.abs(n) === 1 ? "pt" : "pts"}`;
 
 function seasonLines(ctx: RoundContext, wrap?: SeasonWrap): string[] {

@@ -12,6 +12,7 @@ import * as matchups from "../handlers/matchups.ts";
 import * as providers from "../handlers/providers.ts";
 import * as slack from "../handlers/slack.ts";
 import * as shame from "../handlers/shame.ts";
+import * as remind from "../handlers/remind.ts";
 
 export interface RouteRequest {
   /** The authenticated caller's user id (Cognito `sub`, or a dev stub locally). */
@@ -157,6 +158,12 @@ export function buildRoutes(deps: Deps): Route[] {
       method: "PUT",
       pattern: "/leagues/:leagueId/shame/me",
       handler: (req) => shame.setMyShameOptOut(deps, req.caller, req.params.leagueId!, asRecord(req.body).spared),
+    },
+    {
+      // Owner: "⏰ Send reminder" through the League Bot.
+      method: "POST",
+      pattern: "/rounds/:roundId/remind",
+      handler: (req) => remind.sendReminder(deps, req.caller, req.params.roundId!),
     },
     {
       // Owner: "📣 Shame now" (SLK-04).

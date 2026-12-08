@@ -111,7 +111,7 @@ export async function sendClaimed(
   }
 }
 
-function roundContext(league: League, round: Round): RoundContext {
+export function roundContext(league: League, round: Round): RoundContext {
   return {
     leagueName: league.name,
     roundIndex: round.index,

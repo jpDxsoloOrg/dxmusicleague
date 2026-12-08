@@ -39,7 +39,7 @@ browse): a filtered `Scan` for the league META rows (`scanLeagues` in
 | Standing | `LEAGUE#<leagueId>` | `STANDING#<userId>` | `points` (running season total); `wins, losses, draws` (head-to-head record — absent on older rows, read as 0) |
 | Invite code | `INVITE#<code>` | `META` | `leagueId` |
 | Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02). `leagueBotEvents{roundOpen, listening, voting, results}` (SLK-03). `shamePostSettings{enabled, offsetsHours}`, `shameOptOuts` (string set of user ids) (SLK-04) |
-| Slack notice | `ROUND#<roundId>` | `NOTICE#<key>` | `status (pending/sent/failed), attempts, updatedAt, error`: the once-only claim for one Slack post, e.g. `leagueBot:voting` (SLK-03), `shamePost:voting:6h` or `shamePost:submitting:now` (SLK-04; the "now" notice is re-claimed once it is 6 hours old or failed) |
+| Slack notice | `ROUND#<roundId>` | `NOTICE#<key>` | `status (pending/sent/failed), attempts, updatedAt, error`: the once-only claim for one Slack post, e.g. `leagueBot:voting` (SLK-03), `shamePost:voting:6h` or `shamePost:submitting:now` (SLK-04; the "now" notice is re-claimed once it is 6 hours old or failed), `leagueBot:<phase>:reminder` (the owner's reminder; re-claimed once it is an hour old or failed) |
 
 `index4` = zero-padded round number (`ROUND#0001`) so rounds sort in order within the league
 partition.
@@ -480,9 +480,19 @@ A failure is recorded on the notice and retried by the scheduled tick (≥ 5 min
 several phases at once announces only the phase it lands in. Before the reveal, messages name
 no songs, submitters or voters, and never head-to-head pairings. The results post names the
 top three songs (standard) or every matchup's outcome (head to head), and after the final round
-it names the champion. Links use the Lambda's `APP_URL` (the CloudFront site). Every post from
+it names the champion. Every link (buttons on both bots' posts, the league name in test
+messages) goes to the league page on the Lambda's `APP_URL` (https://musicleague.jpdxsolo.com),
+built by `slack/links.ts`. Every post from
 either bot (not the test message) opens with `<!channel>` (`CHANNEL_PING`); user text is always
 escaped, so that is the only mention a post can carry.
+
+- `POST /rounds/{roundId}/remind`: the owner's "⏰ Send reminder" through the League Bot, in
+  any league → `{ outstanding }`. The post gives the round, how many members still owe a song
+  or a vote (a count, never names, so nothing about who submitted or who plays whom leaks) and
+  the deadline in timed leagues. It answers 409 when the round isn't submitting or voting, when
+  the League Bot isn't connected, when everyone's in, or when a reminder went out for this phase
+  less than an hour ago (a failed attempt may be retried straight away). It answers 502 with
+  Slack's reason if the post fails.
 
 **The Shame Post (SLK-04).** Deadline warnings on the second bot, naming who still owes
 songs (submitting) or a ballot (voting). Who gets named follows the who-voted panel: in a
