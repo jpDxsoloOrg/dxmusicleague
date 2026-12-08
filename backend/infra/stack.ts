@@ -144,7 +144,12 @@ export class MusicLeagueStack extends Stack {
     table.grantReadWriteData(tickFn);
     userPool.grant(tickFn, "cognito-idp:ListUsers"); // reveal results name submitters
     spotifySecret.grantRead(tickFn); // closing submissions creates the Spotify playlist
-    anthropicSecret.grantRead(tickFn); // timed Shame Post warnings
+    anthropicSecret.grantRead(tickFn); // timed Shame Post warnings, AI-written announcements
+
+    // AI-written League Bot announcements take seconds, so the API Lambda
+    // hands them to the tick Lambda with an async invoke (slack/handoff.ts).
+    apiFn.addEnvironment("ANNOUNCE_FUNCTION_NAME", tickFn.functionName);
+    tickFn.grantInvoke(apiFn);
 
     new events.Rule(this, "TickSchedule", {
       description: "SLK-01: advance timed league rounds on schedule",

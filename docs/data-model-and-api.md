@@ -486,6 +486,19 @@ built by `slack/links.ts`. Every post from
 either bot (not the test message) opens with `<!channel>` (`CHANNEL_PING`); user text is always
 escaped, so that is the only mention a post can carry.
 
+*AI-written posts.* With the Anthropic key set, every League Bot post (the four announcements
+and the owner's reminder) is written by Claude in a host's voice, themed to the round
+(`backend/src/ai/postWriter.ts`, `backend/src/handlers/stories.ts`). Claude writes only a
+headline and short paragraphs, from the real facts (results, standings, song titles after the
+reveal or, while listening, the anonymous song list members already see). Every fact line
+(winner and podium with points, the leaderboard with ties grouped, deadlines, the champion) is
+rendered by code from the database. Players reach Claude only as tokens (`{P1}`…) that are
+filled in after the reply passes `acceptStory` (known tokens only, no links or mentions, length
+limits), and the model's text is escaped. Any failure posts the fixed message instead. Because a
+post takes several seconds, the API Lambda only claims the notice and hands the job to the tick
+Lambda (async invoke, `ANNOUNCE_FUNCTION_NAME`); if the hand-off fails it posts the fixed message
+inline. The reminder is written inline with a 9-second limit.
+
 - `POST /rounds/{roundId}/remind`: the owner's "⏰ Send reminder" through the League Bot, in
   any league → `{ outstanding }`. The post gives the round, how many members still owe a song
   or a vote (a count, never names, so nothing about who submitted or who plays whom leaks) and
