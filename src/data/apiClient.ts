@@ -7,7 +7,7 @@ import type { Track } from "../music";
 import { auth } from "../auth/config";
 import type { SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import { alreadyMemberLeagueId } from "../../backend/src/domain/errors.ts";
-import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ShameNowResult, SlackSettingsPatch } from "./client";
+import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ReminderResult, ShameNowResult, SlackSettingsPatch } from "./client";
 import type {
   BrowseLeagueSummary,
   CreateLeagueInput,
@@ -178,6 +178,9 @@ export class ApiClient implements DataClient {
   }
   updateSlackSettings(leagueId: string, patch: SlackSettingsPatch): Promise<SlackStatus> {
     return request<SlackStatus>(`/leagues/${enc(leagueId)}/slack`, { method: "PATCH", body: JSON.stringify(patch) });
+  }
+  sendReminder(_leagueId: string, roundId: string): Promise<ReminderResult> {
+    return request<ReminderResult>(`/rounds/${enc(roundId)}/remind`, { method: "POST" });
   }
   shameNow(_leagueId: string, roundId: string): Promise<ShameNowResult> {
     return request<ShameNowResult>(`/rounds/${enc(roundId)}/shame`, { method: "POST" });

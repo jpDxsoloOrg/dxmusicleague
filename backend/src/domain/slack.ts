@@ -127,6 +127,9 @@ export const MAX_NOTICE_ATTEMPTS = 3;
  *  nobody can smuggle one in through a name or theme. */
 export const CHANNEL_PING = "<!channel>";
 
+/** The owner's League Bot reminder rests this long per phase between posts. */
+export const REMINDER_COOLDOWN_MS = 3_600_000;
+
 /** Escape user text for Slack mrkdwn: `&`, `<` and `>` are control
  *  characters, so an unescaped `<!channel>` in a league name would ping the
  *  whole channel. */

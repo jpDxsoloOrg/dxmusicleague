@@ -27,6 +27,10 @@ export interface ShameNowResult {
   named: string[];
   anonymous: number;
 }
+export interface ReminderResult {
+  /** How many members the reminder said still owe a song or vote. */
+  outstanding: number;
+}
 export interface MyShameStatus {
   connected: boolean;
   spared: boolean;
@@ -139,6 +143,9 @@ export interface DataClient {
   testSlackBot(leagueId: string, bot: SlackBot): Promise<void>;
   /** League Bot events (SLK-03) and/or the Shame Post schedule (SLK-04). */
   updateSlackSettings(leagueId: string, patch: SlackSettingsPatch): Promise<SlackStatus>;
+
+  /** Owner: post a League Bot reminder (a count, no names) for the current round. */
+  sendReminder(leagueId: string, roundId: string): Promise<ReminderResult>;
 
   // ---- The Shame Post (SLK-04) ----
   /** Owner: post a Shame Post warning for the current round right now. */
