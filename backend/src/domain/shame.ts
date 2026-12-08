@@ -120,7 +120,7 @@ export function timeLeft(ms: number): string {
   return `${days} days`;
 }
 
-/** `untimed`: an owner's "Shame now" in a league without deadlines. */
+/** `untimed`: "Shame now" in a league without deadlines. */
 export type ShameUrgency = "gentle" | "snarky" | "dramatic" | "untimed";
 export const urgencyFor = (msLeft: number | undefined): ShameUrgency =>
   msLeft === undefined
@@ -166,14 +166,14 @@ export const SHAME_TEMPLATES: Record<ShamePhase, Record<ShameUrgency, readonly s
       "🚨🫵 The countdown has begun: {time}. THE SHAME POST has {who} set in 72-point type and its finger on the button.",
     ],
     untimed: [
-      "🫵 THE SHAME POST has been summoned by the league owner. {who} {hasnt} submitted for \"{theme}\". The owner is tapping their foot. 🦶",
-      "🫵 By order of the league owner, THE SHAME POST announces: {who} {hasnt} submitted for \"{theme}\". Consider yourselves announced.",
-      "🫵 The league owner rang the bell. THE SHAME POST answered. {who}: \"{theme}\" needs your song. 🔔",
-      "🫵 THE SHAME POST was having a nice nap until the owner woke it up to mention that {who} {hasnt} submitted for \"{theme}\". 😤",
-      "🫵 Owner's orders: THE SHAME POST is to inform {who} that \"{theme}\" won't submit itself. Shame level: rising. 📈",
+      "🫵 THE SHAME POST has been summoned. {who} {hasnt} submitted for \"{theme}\". Somewhere, a foot is tapping. 🦶",
+      "🫵 By order of the league, THE SHAME POST announces: {who} {hasnt} submitted for \"{theme}\". Consider yourselves announced.",
+      "🫵 Someone rang the bell. THE SHAME POST answered. {who}: \"{theme}\" needs your song. 🔔",
+      "🫵 THE SHAME POST was having a nice nap until it remembered that {who} {hasnt} submitted for \"{theme}\". 😤",
+      "🫵 Official notice: THE SHAME POST is to inform {who} that \"{theme}\" won't submit itself. Shame level: rising. 📈",
       "🫵 THE SHAME POST has been dispatched. Target: {who}. Mission: one song for \"{theme}\". Status: ongoing. 🕵️",
-      "🫵 Hear ye, hear ye! {who} {hasnt} submitted for \"{theme}\". So sayeth the owner, so printeth THE SHAME POST. 📜",
-      "🫵 The owner asked THE SHAME POST to say something nice about the submission from {who} for \"{theme}\". THE SHAME POST couldn't find it.",
+      "🫵 Hear ye, hear ye! {who} {hasnt} submitted for \"{theme}\". So sayeth the league, so printeth THE SHAME POST. 📜",
+      "🫵 THE SHAME POST tried to say something nice about the submission from {who} for \"{theme}\". It couldn't find it.",
     ],
   },
   voting: {
@@ -208,14 +208,14 @@ export const SHAME_TEMPLATES: Record<ShamePhase, Record<ShameUrgency, readonly s
       "🚨🫵 The countdown has begun: {time}. THE SHAME POST has {who} set in 72-point type and its finger on the button.",
     ],
     untimed: [
-      "🫵 THE SHAME POST has been summoned by the league owner. {who} {hasnt} voted on \"{theme}\". The owner is tapping their foot. 🦶",
-      "🫵 By order of the league owner, THE SHAME POST announces: {who} {hasnt} voted on \"{theme}\". Consider yourselves announced.",
-      "🫵 The league owner rang the bell. THE SHAME POST answered. {who}: the \"{theme}\" ballot needs you. 🔔",
-      "🫵 THE SHAME POST was having a nice nap until the owner woke it up to mention that {who} {hasnt} voted on \"{theme}\". 😤",
-      "🫵 Owner's orders: THE SHAME POST is to inform {who} that votes for \"{theme}\" don't cast themselves. Shame level: rising. 📈",
+      "🫵 THE SHAME POST has been summoned. {who} {hasnt} voted on \"{theme}\". Somewhere, a foot is tapping. 🦶",
+      "🫵 By order of the league, THE SHAME POST announces: {who} {hasnt} voted on \"{theme}\". Consider yourselves announced.",
+      "🫵 Someone rang the bell. THE SHAME POST answered. {who}: the \"{theme}\" ballot needs you. 🔔",
+      "🫵 THE SHAME POST was having a nice nap until it remembered that {who} {hasnt} voted on \"{theme}\". 😤",
+      "🫵 Official notice: THE SHAME POST is to inform {who} that votes for \"{theme}\" don't cast themselves. Shame level: rising. 📈",
       "🫵 THE SHAME POST has been dispatched. Target: {who}. Mission: one ballot for \"{theme}\". Status: ongoing. 🕵️",
-      "🫵 Hear ye, hear ye! {who} {hasnt} voted on \"{theme}\". So sayeth the owner, so printeth THE SHAME POST. 📜",
-      "🫵 The owner can't reveal \"{theme}\" until {who} {is} done voting. No pressure. (Pressure.) — THE SHAME POST",
+      "🫵 Hear ye, hear ye! {who} {hasnt} voted on \"{theme}\". So sayeth the league, so printeth THE SHAME POST. 📜",
+      "🫵 The results for \"{theme}\" can't come out until {who} {is} done voting. No pressure. (Pressure.) — THE SHAME POST",
     ],
   },
 };

@@ -498,8 +498,13 @@ escaped, so that is the only mention a post can carry.
 songs (submitting) or a ballot (voting). Who gets named follows the who-voted panel: in a
 head-to-head round where the panel can't name voters (`votersNameable` false), the post gives
 only a count. Members who chose "Spare me" are counted, not named. No post goes out when
-nobody is late. The text comes from `backend/src/domain/shame.ts`: 64 templates, with the tone
-picked by the time left, mrkdwn escaped.
+nobody is late. Each line is written by Claude (`backend/src/ai/shameWriter.ts`, model
+`claude-opus-5-5` at low effort, key in the `music-league/anthropic` secret). The model gets only
+the phase, the tone (picked by the time left), the theme, the number of stragglers and the time
+left, never a name: it writes a `{who}` placeholder, the line is checked (`acceptLine`: one
+`{who}`, one line, no links or mentions, at most 300 characters) and escaped, and then the
+escaped names are filled in. With no key, a timeout (8 s), a refusal or a rejected line, the post
+uses the 64 templates in `backend/src/domain/shame.ts` instead. No line mentions the owner.
 
 - *Automatic (timed leagues).* The scheduled tick's `shamePostHook` posts once per offset
   (`NOTICE#shamePost:<phase>:<h>h`). Only offsets that fall inside the phase count. If several

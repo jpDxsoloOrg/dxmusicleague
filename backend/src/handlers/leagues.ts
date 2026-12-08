@@ -13,6 +13,7 @@ import type { RandomInt } from "../domain/freeze.ts";
 import { ballotAuthorVisible, memberSongCount, membersWithAllSongs, membersWithBallot, membersWithSong, votingPanelNames } from "../domain/matchups.ts";
 import type { Repository, UserDirectory } from "../data/repository.ts";
 import type { SlackTransport } from "../slack/transport.ts";
+import type { ShameWriter } from "../ai/shameWriter.ts";
 import { autoAdvanceRound } from "./progression.ts";
 import { loadVotingTurnout } from "./matchups.ts";
 
@@ -28,6 +29,9 @@ export interface Deps {
    *  (`slackTransport` in slack/transport.ts); the local dev server logs to the
    *  console and tests inject a recording fake. */
   slack?: SlackTransport;
+  /** Writes Shame Post lines with Claude. Unset → `shameWriterFor` uses
+   *  Claude when ANTHROPIC_SECRET_ID is set, otherwise the templates. */
+  shameWriter?: ShameWriter;
 }
 
 // ---- view models (mirror src/data/mock.ts) ----

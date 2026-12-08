@@ -29,6 +29,8 @@ import { castBallot } from "./voting.ts";
 import { connectSlackBot, updateSlackSettings } from "./slack.ts";
 import { dueOffset, getMyShameStatus, setMyShameOptOut, shameNow, shamePostHook } from "./shame.ts";
 import type { SlackTransport } from "../slack/transport.ts";
+import type { ShameLineRequest } from "../ai/shameWriter.ts";
+import { acceptLine } from "../ai/shameWriter.ts";
 import { SlackPostError } from "../slack/transport.ts";
 
 const HOUR = 3_600_000;
@@ -320,5 +322,61 @@ test("every warning carries a button to the league's page when APP_URL is set", 
   } finally {
     if (prev === undefined) delete process.env.APP_URL;
     else process.env.APP_URL = prev;
+  }
+});
+
+// ---- AI-written lines ----
+
+test("acceptLine: one {who}, one line, no links or mentions, not too long", () => {
+  assert.equal(acceptLine('  "🫵 THE SHAME POST sees you, {who}."  '), "🫵 THE SHAME POST sees you, {who}.");
+  for (const bad of [
+    "",
+    "🫵 Nobody named here.",
+    "🫵 {who} and {who} again.",
+    "🫵 {who}\nsecond line",
+    "🫵 {who}, see https://example.com",
+    "🫵 {who}, ask @here",
+    `🫵 {who} ${"x".repeat(300)}`,
+  ]) {
+    assert.equal(acceptLine(bad), undefined, bad);
+  }
+});
+
+test("an AI line is used, with names filled in and everything escaped; the writer never sees a name", async () => {
+  const f = await league();
+  const seeded = f.deps.users;
+  f.deps.users = { getDisplayName: async (id) => (id === "u-sarah" ? "<!everyone> Sarah" : seeded.getDisplayName(id)) };
+  const requests: ShameLineRequest[] = [];
+  f.deps.shameWriter = {
+    async write(request) {
+      requests.push(request);
+      return '🫵 THE SHAME POST <!channel> & friends: {who} still owe "Songs about weather".';
+    },
+  };
+  await tickAt(f, 5);
+  const text = f.sent[0]!.text;
+  assert.ok(text.startsWith("<!channel> 🫵 THE SHAME POST &lt;!channel&gt; &amp; friends: "), text);
+  assert.equal(text.match(/<!channel>/g)?.length, 1, "the model's words can't ping");
+  assert.doesNotMatch(text, /<!everyone>/, "nor can a display name");
+  assert.doesNotMatch(text, /\{who\}/);
+  assert.deepEqual(requests, [{ phase: "submitting", urgency: "snarky", theme: "Songs about weather", count: 3, timeLeft: "5 hours" }]);
+  assert.doesNotMatch(JSON.stringify(requests), /Sarah|James|Max|u-/);
+});
+
+test("when the AI writer fails, the post uses a template", async () => {
+  const f = await league();
+  f.deps.shameWriter = {
+    async write() {
+      throw new Error("overloaded");
+    },
+  };
+  await tickAt(f, 23);
+  assert.equal(f.sent.length, 1);
+  assert.ok(fromBucket(f.sent[0]!.text, "submitting", "gentle"));
+});
+
+test("no template mentions the league owner", () => {
+  for (const phase of Object.values(SHAME_TEMPLATES)) {
+    for (const pool of Object.values(phase)) for (const line of pool) assert.doesNotMatch(line, /owner/i, line);
   }
 });
