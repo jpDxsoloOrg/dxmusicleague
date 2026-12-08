@@ -18,10 +18,12 @@ import type { League, LeagueSettings, Round, RoundStatus, Submission } from "../
 import type { Track } from "../music";
 import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import type { ShamePostSettings } from "../../backend/src/domain/shame.ts";
+import type { NudgeSettings } from "../../backend/src/domain/nudges.ts";
 
 export interface SlackSettingsPatch {
   leagueBotEvents?: Partial<LeagueBotEvents>;
   shamePost?: Partial<ShamePostSettings>;
+  nudges?: Partial<NudgeSettings>;
 }
 export interface ShameNowResult {
   named: string[];

@@ -35,6 +35,7 @@ import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
 import type { ShamePostSettings } from "../domain/shame.ts";
+import type { NudgeSettings } from "../domain/nudges.ts";
 import type { Repository } from "./repository.ts";
 
 const index4 = (n: number) => String(n).padStart(4, "0");
@@ -767,6 +768,8 @@ export class DynamoRepository implements Repository {
     if (shame && typeof shame === "object") {
       conn.shamePostSettings = { ...shame, ...(Array.isArray(shame.offsetsHours) ? { offsetsHours: shame.offsetsHours.map(Number) } : {}) };
     }
+    const nudges = it.nudgeSettings as Partial<NudgeSettings> | undefined;
+    if (nudges && typeof nudges === "object") conn.nudgeSettings = { ...nudges };
     // A string set reads back as a Set from the document client.
     const spared = it.shameOptOuts as Set<string> | string[] | undefined;
     if (spared) conn.shameOptOuts = [...spared];
@@ -797,6 +800,17 @@ export class DynamoRepository implements Repository {
         Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
         UpdateExpression: "SET leagueBotEvents = :ev, entity = :e, leagueId = :lid",
         ExpressionAttributeValues: { ":ev": { ...events }, ":e": "slack", ":lid": leagueId },
+      }),
+    );
+  }
+
+  async setNudgeSettings(leagueId: string, settings: NudgeSettings): Promise<void> {
+    await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: `SLACK#${leagueId}`, SK: "CONFIG" },
+        UpdateExpression: "SET nudgeSettings = :n, entity = :e, leagueId = :lid",
+        ExpressionAttributeValues: { ":n": { pace: settings.pace, timeZone: settings.timeZone }, ":e": "slack", ":lid": leagueId },
       }),
     );
   }

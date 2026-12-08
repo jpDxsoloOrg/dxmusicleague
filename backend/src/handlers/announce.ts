@@ -121,22 +121,24 @@ export async function runAnnouncementJob(deps: Deps, job: AnnouncementJob): Prom
   }
 }
 
-/** Post a claimed notice and record the outcome. Never throws. */
+/** Post a claimed notice and record the outcome, stamped `at` (the tick's
+ *  clock; the nudge schedule counts from it). Never throws. */
 export async function sendClaimed(
   deps: Deps,
   roundId: string,
   key: string,
   webhookUrl: string,
   render: () => Promise<SlackMessage>,
+  at: () => string = nowIso,
 ): Promise<void> {
   try {
     await slackTransport(deps).post(webhookUrl, await render());
-    await deps.repo.finishSlackNotice(roundId, key, "sent", nowIso());
+    await deps.repo.finishSlackNotice(roundId, key, "sent", at());
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`Slack post ${key} for round ${roundId} failed: ${message}`);
     try {
-      await deps.repo.finishSlackNotice(roundId, key, "failed", nowIso(), message.slice(0, 200));
+      await deps.repo.finishSlackNotice(roundId, key, "failed", at(), message.slice(0, 200));
     } catch (recordErr) {
       console.error(`Couldn't record the failed Slack post ${key} for round ${roundId}:`, recordErr);
     }

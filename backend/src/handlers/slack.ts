@@ -7,6 +7,8 @@ import { ApiError, badRequest, conflict } from "../domain/errors.ts";
 import type { LeagueBotEvents, SlackBot, SlackMessage, SlackStatus } from "../domain/slack.ts";
 import type { ShamePostSettings } from "../domain/shame.ts";
 import { parseShameOffsets, shameSettings } from "../domain/shame.ts";
+import type { NudgeSettings } from "../domain/nudges.ts";
+import { NUDGE_PACES, isNudgePace, isTimeZone, nudgeSettings } from "../domain/nudges.ts";
 import { LEAGUE_BOT_EVENTS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackEscape, slackStatus } from "../domain/slack.ts";
 import type { League } from "../domain/types.ts";
 import type { Deps } from "./leagues.ts";
@@ -115,9 +117,24 @@ function applyShamePostSettings(current: ShamePostSettings, raw: unknown): Shame
   return settings;
 }
 
-/** PATCH /leagues/{id}/slack: either or both of `leagueBotEvents` (SLK-03)
- *  and `shamePost` (`{ enabled?, offsetsHours? }`, SLK-04). Each part is
- *  validated before anything is saved. */
+function applyNudgeSettings(current: NudgeSettings, raw: unknown): NudgeSettings {
+  if (!raw || typeof raw !== "object") throw badRequest("Send nudges as an object.");
+  const patch = raw as Record<string, unknown>;
+  const settings = { ...current };
+  if (patch.pace !== undefined) {
+    if (!isNudgePace(patch.pace)) throw badRequest(`nudges.pace must be one of ${NUDGE_PACES.join(", ")}.`);
+    settings.pace = patch.pace;
+  }
+  if (patch.timeZone !== undefined) {
+    if (!isTimeZone(patch.timeZone)) throw badRequest("nudges.timeZone must be a timezone like America/New_York.");
+    settings.timeZone = patch.timeZone;
+  }
+  return settings;
+}
+
+/** PATCH /leagues/{id}/slack: any of `leagueBotEvents` (SLK-03), `shamePost`
+ *  (`{ enabled?, offsetsHours? }`, SLK-04) and `nudges` (`{ pace?, timeZone? }`).
+ *  Each part is validated before anything is saved. */
 export async function updateSlackSettings(
   deps: Deps,
   caller: string,
@@ -128,7 +145,9 @@ export async function updateSlackSettings(
   const conn = await deps.repo.getSlackConnection(leagueId);
   const events = body.leagueBotEvents === undefined ? undefined : applyLeagueBotEvents(leagueBotEvents(conn), body.leagueBotEvents);
   const shame = body.shamePost === undefined ? undefined : applyShamePostSettings(shameSettings(conn?.shamePostSettings), body.shamePost);
+  const nudges = body.nudges === undefined ? undefined : applyNudgeSettings(nudgeSettings(conn?.nudgeSettings), body.nudges);
   if (events) await deps.repo.setLeagueBotEvents(leagueId, events);
   if (shame) await deps.repo.setShamePostSettings(leagueId, shame);
+  if (nudges) await deps.repo.setNudgeSettings(leagueId, nudges);
   return slackStatus(await deps.repo.getSlackConnection(leagueId));
 }

@@ -25,7 +25,7 @@ import type { League, Round } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
 import type { SlackMessage } from "../domain/slack.ts";
 import { CHANNEL_PING, slackEscape } from "../domain/slack.ts";
-import type { ShamePhase, ShameTargets } from "../domain/shame.ts";
+import type { ShamePhase, ShameTargets, ShameUrgency } from "../domain/shame.ts";
 import { SHAME_NOW_COOLDOWN_MS, shameSettings, shameTargets, shameText, timeLeft, urgencyFor, whoPhrase } from "../domain/shame.ts";
 import { shameWriterFor } from "../ai/shameWriter.ts";
 import type { Deps } from "./leagues.ts";
@@ -73,17 +73,21 @@ export async function loadShameTargets(
   });
 }
 
-async function shameMessage(
+/** `urgency` overrides the tone the time left would pick (automatic nudges in
+ *  a league without deadlines escalate by step instead). The template
+ *  fallback keeps the time-based pool, whose lines quote the time left. */
+export async function shameMessage(
   deps: Deps,
   round: Round,
   phase: ShamePhase,
   targets: ShameTargets,
   msLeft: number | undefined,
   slot: number,
+  urgency: ShameUrgency = urgencyFor(msLeft),
 ): Promise<SlackMessage> {
   const names = await Promise.all(targets.named.map((id) => deps.users.getDisplayName(id)));
   const line =
-    (await aiLine(deps, round, phase, names, targets.anonymous, msLeft)) ??
+    (await aiLine(deps, round, phase, names, targets.anonymous, msLeft, urgency)) ??
     shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: slackEscape });
   const text = `${CHANNEL_PING} ${line}`;
   const blocks: unknown[] = [{ type: "section", text: { type: "mrkdwn", text } }];
@@ -104,13 +108,14 @@ async function aiLine(
   names: readonly string[],
   anonymous: number,
   msLeft: number | undefined,
+  urgency: ShameUrgency,
 ): Promise<string | undefined> {
   const writer = shameWriterFor(deps);
   if (!writer) return undefined;
   try {
     const line = await writer.write({
       phase,
-      urgency: urgencyFor(msLeft),
+      urgency,
       theme: round.theme,
       count: names.length + anonymous,
       timeLeft: msLeft === undefined ? undefined : timeLeft(msLeft),

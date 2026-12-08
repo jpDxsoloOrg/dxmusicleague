@@ -15,6 +15,7 @@ import { runTick } from "../handlers/tick.ts";
 import { runAnnouncementJob, slackRetryHook } from "../handlers/announce.ts";
 import type { AnnouncementJob } from "../slack/handoff.ts";
 import { shamePostHook } from "../handlers/shame.ts";
+import { nudgeHook } from "../handlers/nudges.ts";
 import type { TickSummary } from "../handlers/tick.ts";
 
 // Built once per cold start and reused across invocations.
@@ -30,7 +31,7 @@ export async function handler(event?: { announce?: AnnouncementJob }): Promise<T
     await runAnnouncementJob(deps, event.announce);
     return;
   }
-  const summary = await runTick(deps, { hooks: [slackRetryHook, shamePostHook] });
+  const summary = await runTick(deps, { hooks: [slackRetryHook, shamePostHook, nudgeHook] });
   for (const err of summary.errors) {
     console.error(JSON.stringify({ tick: "error", ...err }));
   }

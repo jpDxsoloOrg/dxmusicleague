@@ -33,9 +33,9 @@ const TIMEOUT_MS = 8000;
 const MAX_LINE_LENGTH = 300;
 
 const TONE: Record<ShameUrgency, string> = {
-  gentle: "Gentle and teasing. Plenty of time is left.",
-  snarky: "Snarky. Time is getting short.",
-  dramatic: "Over-the-top dramatic, like a breaking-news alarm. The deadline is very close.",
+  gentle: "Gentle and teasing.",
+  snarky: "Snarky: they're getting late.",
+  dramatic: "Over-the-top dramatic, like a breaking-news alarm: this is the final warning.",
   untimed: "There is no deadline. Mock-official and theatrical.",
 };
 

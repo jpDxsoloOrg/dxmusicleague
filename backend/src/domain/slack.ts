@@ -12,6 +12,8 @@
 // which has a short hint of the URL's last characters.
 
 import type { ShamePostSettings } from "./shame.ts";
+import type { NudgeSettings } from "./nudges.ts";
+import { nudgeSettings } from "./nudges.ts";
 import { shameSettings } from "./shame.ts";
 
 export const SLACK_BOTS = ["leagueBot", "shamePost"] as const;
@@ -41,6 +43,8 @@ export interface SlackConnection {
   shamePostSettings?: Partial<ShamePostSettings>;
   /** Members who chose "Spare me": counted by the Shame Post, never named (SLK-04). */
   shameOptOuts?: string[];
+  /** Automatic nudges for leagues without a timer. Absent → defaults (on). */
+  nudgeSettings?: Partial<NudgeSettings>;
 }
 
 /** The round events the League Bot can announce (SLK-03). All on by default. */
@@ -73,6 +77,7 @@ export interface SlackBotStatus {
 export type SlackStatus = Record<SlackBot, SlackBotStatus> & {
   leagueBotEvents: LeagueBotEvents;
   shamePostSettings: ShamePostSettings;
+  nudgeSettings: NudgeSettings;
 };
 
 // https://hooks.slack.com/services/T…/B…/secret — the only shape accepted, so a
@@ -99,6 +104,7 @@ export function slackStatus(conn: SlackConnection | undefined): SlackStatus {
     shamePost: one(conn?.shamePost),
     leagueBotEvents: leagueBotEvents(conn),
     shamePostSettings: shameSettings(conn?.shamePostSettings),
+    nudgeSettings: nudgeSettings(conn?.nudgeSettings),
   };
 }
 

@@ -3,6 +3,8 @@ import { data } from "../data";
 import type { LeagueBotEvents, SlackBot, SlackStatus } from "../../backend/src/domain/slack.ts";
 import { LEAGUE_BOT_EVENTS, SLACK_BOTS, SLACK_BOT_NAMES } from "../../backend/src/domain/slack.ts";
 import { SHAME_OFFSET_CHOICES } from "../../backend/src/domain/shame.ts";
+import type { NudgePace } from "../../backend/src/domain/nudges.ts";
+import { NUDGE_GAP_HOURS, NUDGE_PACES, isNudgePace } from "../../backend/src/domain/nudges.ts";
 import "./SlackSettings.css";
 
 // League settings → Slack (SLK-02). The owner connects each of the league's
@@ -30,7 +32,7 @@ const BOT_COPY: Record<SlackBot, { emoji: string; blurb: string }> = {
 
 type BusyKind = "connect" | "test" | "disconnect" | "settings";
 
-export function SlackSettings({ leagueId }: { leagueId: string }) {
+export function SlackSettings({ leagueId, timed }: { leagueId: string; timed: boolean }) {
   const [status, setStatus] = useState<SlackStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -58,7 +60,94 @@ export function SlackSettings({ leagueId }: { leagueId: string }) {
         SLACK_BOTS.map((bot) => (
           <SlackBotRow key={bot} leagueId={leagueId} bot={bot} status={status} onStatus={setStatus} />
         ))}
+      {status && !timed && (status.leagueBot.connected || status.shamePost.connected) && (
+        <NudgeSettings leagueId={leagueId} status={status} onStatus={setStatus} />
+      )}
     </section>
+  );
+}
+
+const PACE_LABELS: Record<NudgePace, string> = {
+  off: "Off",
+  relaxed: `Relaxed (every ${NUDGE_GAP_HOURS.relaxed} hours)`,
+  normal: `Normal (every ${NUDGE_GAP_HOURS.normal} hours)`,
+  brisk: `Brisk (every ${NUDGE_GAP_HOURS.brisk} hours)`,
+};
+
+function timeZones(current: string): string[] {
+  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+  return all.includes(current) ? all : [current, ...all];
+}
+
+/** Automatic nudges, for leagues without a timer: a reminder, then escalating
+ *  Shame Post warnings, never during the league's night. */
+function NudgeSettings({
+  leagueId,
+  status,
+  onStatus,
+}: {
+  leagueId: string;
+  status: SlackStatus;
+  onStatus: (s: SlackStatus) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { pace, timeZone } = status.nudgeSettings;
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  async function save(patch: { pace?: NudgePace; timeZone?: string }) {
+    setBusy(true);
+    setError(null);
+    try {
+      onStatus(await data.updateSlackSettings(leagueId, { nudges: patch }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <fieldset className="slack-bot slack-nudges">
+      <legend className="setting-label slack-events-legend">⏰ Automatic nudges</legend>
+      <p className="field-hint">
+        Your league has no timer, so the bots keep things moving: a friendly reminder after the first wait, then
+        up to three Shame Post warnings, each one cheekier. At most 4 per phase, only between 9am and 9pm, and
+        nothing once everyone's in. When everyone is in, the League Bot tells the channel it's over to you.
+      </p>
+      <div className="slack-nudge-fields">
+        <label className="slack-nudge-field">
+          <span>How often</span>
+          <select
+            value={pace}
+            disabled={busy}
+            onChange={(e) => isNudgePace(e.target.value) && void save({ pace: e.target.value })}
+          >
+            {NUDGE_PACES.map((p) => (
+              <option key={p} value={p}>
+                {PACE_LABELS[p]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="slack-nudge-field">
+          <span>League timezone</span>
+          <select value={timeZone} disabled={busy || pace === "off"} onChange={(e) => void save({ timeZone: e.target.value })}>
+            {timeZones(timeZone).map((tz) => (
+              <option key={tz} value={tz}>
+                {tz.replace(/_/g, " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {pace !== "off" && browserZone && browserZone !== timeZone && (
+        <button type="button" className="btn slack-nudge-zone" disabled={busy} onClick={() => void save({ timeZone: browserZone })}>
+          Use my timezone ({browserZone.replace(/_/g, " ")})
+        </button>
+      )}
+      {error && <span className="field-error slack-msg">{error}</span>}
+    </fieldset>
   );
 }
 

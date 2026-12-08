@@ -46,6 +46,12 @@
 
 .slack-msg { display: block; margin-top: 10px; }
 
+.slack-nudges { margin: 0; padding: 14px 0 0; border: none; border-top: 1px solid var(--border); min-width: 0; }
+.slack-nudge-fields { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 4px; }
+.slack-nudge-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; flex: 1 1 220px; min-width: 0; }
+.slack-nudge-field select { width: 100%; min-width: 0; }
+.slack-nudge-zone { margin-top: 10px; padding: 6px 12px; font-size: 13px; }
+
 .visually-hidden {
   position: absolute;
   width: 1px; height: 1px;

@@ -723,6 +723,19 @@ export function HelpPage() {
                 under <strong>Settings → Slack → Deadline warnings</strong>. Each warning
                 goes out once. If everyone's already in, it stays quiet.
               </dd>
+              <dt>Leagues without a timer</dt>
+              <dd>
+                The bots nudge on their own. By default, 48 hours after a round opens for
+                songs or votes, the League Bot posts a friendly reminder (no names). Every 48
+                hours after that, the Shame Post takes over, each warning cheekier than the
+                last. That's at most 4 nudges per phase, only between 9am and 9pm in the
+                league's timezone, and none once everyone's in. If most people are already
+                in, the first nudge goes straight to the Shame Post. The owner's own{" "}
+                <strong>⏰ Send reminder</strong> and <strong>📣 Shame now</strong> presses
+                restart the wait. When everyone is in, the League Bot says it's over to the
+                owner. The owner can change the pace (every 72, 48 or 36 hours) or turn it
+                off under <strong>Settings → Slack → Automatic nudges</strong>.
+              </dd>
               <dt>📣 Shame now</dt>
               <dd>
                 In any league, the owner can press <strong>📣 Shame now</strong> in the
