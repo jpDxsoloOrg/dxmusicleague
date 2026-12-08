@@ -59,6 +59,7 @@ test("connect, test and disconnect each bot independently", async () => {
     shamePost: { connected: false },
     leagueBotEvents: { roundOpen: true, listening: true, voting: true, results: true },
     shamePostSettings: { enabled: true, offsetsHours: [24, 6, 1] },
+    nudgeSettings: { pace: "normal", timeZone: "America/New_York" },
   });
 
   const afterBot = await connectSlackBot(f.deps, OWNER, f.leagueId, "leagueBot", BOT_URL);

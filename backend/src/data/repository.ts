@@ -9,6 +9,7 @@ import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from ".
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
 import type { ShamePostSettings } from "../domain/shame.ts";
+import type { NudgeSettings } from "../domain/nudges.ts";
 
 export interface Repository {
   // ---- Leagues ----
@@ -189,6 +190,8 @@ export interface Repository {
   setLeagueBotEvents(leagueId: string, events: LeagueBotEvents): Promise<void>;
   /** Replace the Shame Post's warning schedule (SLK-04). */
   setShamePostSettings(leagueId: string, settings: ShamePostSettings): Promise<void>;
+  /** Replace the league's automatic-nudge settings. */
+  setNudgeSettings(leagueId: string, settings: NudgeSettings): Promise<void>;
   /** Add (`spared`) or remove a member's "Spare me" opt-out (SLK-04). One
    *  atomic set update, so two members toggling at once don't lose either. */
   setShameOptOut(leagueId: string, userId: string, spared: boolean): Promise<void>;

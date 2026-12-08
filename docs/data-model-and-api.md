@@ -522,6 +522,19 @@ uses the 64 templates in `backend/src/domain/shame.ts` instead. No line mentions
 - *Automatic (timed leagues).* The scheduled tick's `shamePostHook` posts once per offset
   (`NOTICE#shamePost:<phase>:<h>h`). Only offsets that fall inside the phase count. If several
   are due at once, only the most urgent posts, and nothing posts after the deadline.
+- *Automatic nudges (leagues without a timer).* The tick's `nudgeHook`
+  (`backend/src/handlers/nudges.ts`) runs on manual leagues' submitting and voting rounds. The
+  phase clock is a once-only notice (`NOTICE#nudge:<phase>:start`) claimed the first time the
+  tick sees the phase. Each gap (`nudgeSettings.pace`: relaxed 72h, normal 48h, brisk 36h, or
+  off), counted from the last post of either bot in the phase (the owner's reminder and "Shame
+  now" included), the next step posts once (`NOTICE#nudge:<phase>:<n>`, n = 1–4): step 1 is a
+  League Bot reminder (straight to the Shame Post when fewer than half are still out), steps 2–4
+  are Shame Post warnings (gentle, snarky, dramatic). A missing bot is replaced by the other;
+  the Shame Post's `enabled` switch also turns off its nudges. Nothing posts outside 9:00–21:00
+  in `nudgeSettings.timeZone` (default America/New_York) or when nobody is late. When everyone
+  is in, the League Bot posts once that it's over to the host (`NOTICE#leagueBot:<phase>:allIn`).
+  `PATCH /leagues/{id}/slack` takes `nudges: { pace?, timeZone? }`; the status read returns
+  `nudgeSettings`. On by default (normal).
 - `POST /rounds/{roundId}/shame`: the owner's "📣 Shame now", in any league →
   `{ named: string[], anonymous }`. It answers 409 when the round isn't submitting or voting,
   when the Shame Post isn't connected, when nobody is late, or when it posted for this phase

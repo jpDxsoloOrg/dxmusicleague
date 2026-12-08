@@ -11,6 +11,7 @@ import type { League, Round, RoundStatus, Submission } from "../domain/types";
 import type { Track } from "../music";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ReminderResult, ShameNowResult, SlackSettingsPatch } from "./client";
 import type { SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
+import { isNudgePace, isTimeZone, nudgeSettings } from "../../backend/src/domain/nudges.ts";
 import { SHAME_NOW_COOLDOWN_MS, parseShameOffsets, shameSettings, shameText } from "../../backend/src/domain/shame.ts";
 import { LEAGUE_BOT_EVENTS, REMINDER_COOLDOWN_MS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
 import {
@@ -288,6 +289,18 @@ export class MockClient implements DataClient {
         shame.offsetsHours = offsets;
       }
       conn.shamePostSettings = shame;
+    }
+    if (patch.nudges) {
+      const nudges = nudgeSettings(conn.nudgeSettings);
+      if (patch.nudges.pace !== undefined) {
+        if (!isNudgePace(patch.nudges.pace)) throw new Error("Pick how often the nudges go out.");
+        nudges.pace = patch.nudges.pace;
+      }
+      if (patch.nudges.timeZone !== undefined) {
+        if (!isTimeZone(patch.nudges.timeZone)) throw new Error("That isn't a timezone.");
+        nudges.timeZone = patch.nudges.timeZone;
+      }
+      conn.nudgeSettings = nudges;
     }
     this.slack.set(leagueId, conn);
     return slackStatus(conn);

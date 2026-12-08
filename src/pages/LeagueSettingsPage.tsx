@@ -290,7 +290,7 @@ export function LeagueSettingsPage() {
         </p>
       </section>
 
-      <SlackSettings leagueId={league.id} />
+      <SlackSettings leagueId={league.id} timed={league.progression === "timed"} />
 
       <section className="settings-card danger">
         <h3 className="settings-card-title danger-title">⚠ Danger zone</h3>

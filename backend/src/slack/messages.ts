@@ -123,6 +123,22 @@ export function votingMessage(ctx: RoundContext, voteBy?: string): SlackMessage 
   );
 }
 
+/** Everyone has submitted (or voted) in a league without a timer, so the
+ *  round waits on the host to move it on. */
+export function allInMessage(ctx: RoundContext, phase: "submitting" | "voting", songs: number): SlackMessage {
+  const submitting = phase === "submitting";
+  return build(
+    ctx,
+    [
+      header("🙌", ctx, submitting ? "has every song in!" : "has every vote in!"),
+      submitting
+        ? `All ${songs} ${songs === 1 ? "song is" : "songs are"} submitted. Over to the host to close submissions. 👀`
+        : "Everyone has voted. Over to the host to reveal the results. 👀",
+    ],
+    "Open the league",
+  );
+}
+
 /** The owner's manual reminder: the round, how many still owe a song or a
  *  vote (a count, never names), and the deadline. */
 export function reminderMessage(

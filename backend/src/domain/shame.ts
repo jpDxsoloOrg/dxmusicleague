@@ -24,7 +24,8 @@ import { membersWithAllSongs, membersWithBallot, membersWithSong, votersNameable
 export type ShamePhase = "submitting" | "voting";
 
 export interface ShamePostSettings {
-  /** Automatic deadline warnings (timed leagues). "Shame now" works either way. */
+  /** Automatic warnings: deadline warnings in timed leagues, the escalating
+   *  nudges in leagues without a timer. "Shame now" works either way. */
   enabled: boolean;
   /** Hours before each deadline to warn at, largest first. */
   offsetsHours: number[];
