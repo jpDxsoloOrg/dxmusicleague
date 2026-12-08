@@ -305,3 +305,20 @@ test("settings: owner-only, validated, and reported back without any webhook URL
   assert.deepEqual(out.shamePostSettings, { enabled: true, offsetsHours: [12, 3] });
   assert.doesNotMatch(JSON.stringify(out), /hooks\.slack\.com/);
 });
+
+test("every warning carries a button to the league's page when APP_URL is set", async () => {
+  const prev = process.env.APP_URL;
+  process.env.APP_URL = "https://app.example/";
+  try {
+    const f = await league();
+    await tickAt(f, 23);
+    const button = `"url":"https://app.example/leagues/${f.leagueId}"`;
+    assert.ok(JSON.stringify(f.sent[0]!.blocks).includes(button), "timed warning");
+    assert.match(JSON.stringify(f.sent[0]!.blocks), /Submit a song/);
+    await shameNow(f.deps, OWNER, f.roundId);
+    assert.ok(JSON.stringify(f.sent[1]!.blocks).includes(button), "Shame now");
+  } finally {
+    if (prev === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = prev;
+  }
+});

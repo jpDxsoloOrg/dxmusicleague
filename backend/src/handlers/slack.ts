@@ -12,6 +12,7 @@ import type { League } from "../domain/types.ts";
 import type { Deps } from "./leagues.ts";
 import { ownedLeague } from "./leagues.ts";
 import { SlackPostError, slackTransport } from "../slack/transport.ts";
+import { leagueUrl } from "../slack/links.ts";
 
 function asBot(raw: string | undefined): SlackBot {
   if (!isSlackBot(raw)) throw badRequest("Unknown Slack bot. Use leagueBot or shamePost.");
@@ -53,11 +54,12 @@ export async function disconnectSlackBot(
 }
 
 export function testMessage(bot: SlackBot, league: League): SlackMessage {
-  const name = slackEscape(league.name);
+  const link = leagueUrl(league.id);
+  const name = link ? `<${link}|${slackEscape(league.name)}>` : slackEscape(league.name);
   const text =
     bot === "leagueBot"
-      ? `🎵 ${SLACK_BOT_NAMES.leagueBot} is connected to "${name}". Round updates will show up here.`
-      : `🫵 ${SLACK_BOT_NAMES.shamePost} is now watching "${name}". Miss a deadline and everyone will know. This was only a test. Next time it won't be.`;
+      ? `🎵 ${SLACK_BOT_NAMES.leagueBot} is connected to ${name}. Round updates will show up here.`
+      : `🫵 ${SLACK_BOT_NAMES.shamePost} is now watching ${name}. Miss a deadline and everyone will know. This was only a test. Next time it won't be.`;
   return { text };
 }
 

@@ -32,6 +32,7 @@ import { loadVotingTurnout } from "./matchups.ts";
 import type { TickHook } from "./tick.ts";
 import { sendClaimed } from "./announce.ts";
 import { SlackPostError, slackTransport } from "../slack/transport.ts";
+import { leagueUrl } from "../slack/links.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -82,7 +83,13 @@ async function shameMessage(
   const names = await Promise.all(targets.named.map((id) => deps.users.getDisplayName(id)));
   const line = shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: slackEscape });
   const text = `${CHANNEL_PING} ${line}`;
-  return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }] };
+  const blocks: unknown[] = [{ type: "section", text: { type: "mrkdwn", text } }];
+  const link = leagueUrl(round.leagueId);
+  if (link) {
+    const label = phase === "submitting" ? "Submit a song" : "Vote";
+    blocks.push({ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: label, emoji: true }, url: link }] });
+  }
+  return { text, blocks };
 }
 
 /** The offset to warn at now, if any: the most urgent one whose time has come
