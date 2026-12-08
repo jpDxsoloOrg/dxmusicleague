@@ -189,3 +189,21 @@ test("the test message escapes the league name, so it can't ping the channel", a
   assert.match(text, /&lt;!channel&gt; &amp; &lt;https:\/\/evil.example\|pals&gt;/);
   assert.doesNotMatch(text, /<!channel>|<https:/);
 });
+
+test("both test messages link to the league's page when APP_URL is set", async () => {
+  const prev = process.env.APP_URL;
+  process.env.APP_URL = "https://app.example";
+  try {
+    const f = await fixture();
+    await connectSlackBot(f.deps, OWNER, f.leagueId, "leagueBot", BOT_URL);
+    await connectSlackBot(f.deps, OWNER, f.leagueId, "shamePost", SHAME_URL);
+    await testSlackBot(f.deps, OWNER, f.leagueId, "leagueBot");
+    await testSlackBot(f.deps, OWNER, f.leagueId, "shamePost");
+    for (const sent of f.slack.sent) {
+      assert.ok(sent.message.text.includes(`<https://app.example/leagues/${f.leagueId}|Friday Night>`), sent.message.text);
+    }
+  } finally {
+    if (prev === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = prev;
+  }
+});

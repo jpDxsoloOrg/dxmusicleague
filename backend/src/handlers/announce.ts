@@ -37,6 +37,7 @@ import { isLeagueFinished } from "./leagues.ts";
 import { roundResults } from "./results.ts";
 import type { TickHook } from "./tick.ts";
 import { slackTransport } from "../slack/transport.ts";
+import { leagueUrl } from "../slack/links.ts";
 import type { RoundContext, SeasonWrap } from "../slack/messages.ts";
 import {
   headToHeadResultsMessage,
@@ -62,9 +63,6 @@ export const RETRY_AFTER_MS = 5 * 60_000;
 export const STALE_PENDING_MS = 10 * 60_000;
 
 export const leagueBotNoticeKey = (status: RoundStatus): string => `leagueBot:${status}`;
-
-/** The app's base URL for deep links (the CloudFront site), if configured. */
-const appUrl = (): string | undefined => process.env.APP_URL?.replace(/\/+$/, "") || undefined;
 
 const nowIso = () => new Date().toISOString();
 
@@ -114,14 +112,13 @@ export async function sendClaimed(
 }
 
 function roundContext(league: League, round: Round): RoundContext {
-  const base = appUrl();
   return {
     leagueName: league.name,
     roundIndex: round.index,
     roundCount: league.roundCount,
     theme: round.theme,
     description: round.description,
-    link: base ? `${base}/leagues/${encodeURIComponent(league.id)}` : undefined,
+    link: leagueUrl(league.id),
     playlistUrl: round.playlistUrl,
   };
 }

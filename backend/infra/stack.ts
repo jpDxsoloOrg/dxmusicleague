@@ -21,6 +21,7 @@ import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -177,7 +178,19 @@ export class MusicLeagueStack extends Stack {
       autoDeleteObjects: true,
     });
 
+    // The public domain. Its DNS (a CNAME to the distribution) lives outside
+    // AWS, and the certificate was issued by hand, so it is imported by ARN.
+    const siteDomain = "musicleague.jpdxsolo.com";
+    const siteCertificate = acm.Certificate.fromCertificateArn(
+      this,
+      "SiteCertificate",
+      "arn:aws:acm:us-east-1:435238036810:certificate/83e574f0-f2d3-4ab7-8188-32b82381154b",
+    );
+
     const distribution = new cloudfront.Distribution(this, "SiteDistribution", {
+      domainNames: [siteDomain],
+      certificate: siteCertificate,
+      minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_3_2025,
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
@@ -191,8 +204,8 @@ export class MusicLeagueStack extends Stack {
       ],
     });
 
-    // Slack messages (SLK-03) deep-link into the app.
-    const siteUrl = `https://${distribution.distributionDomainName}`;
+    // Slack messages deep-link into the app, so they use the public domain.
+    const siteUrl = `https://${siteDomain}`;
     apiFn.addEnvironment("APP_URL", siteUrl);
     tickFn.addEnvironment("APP_URL", siteUrl);
 
