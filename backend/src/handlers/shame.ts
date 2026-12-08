@@ -26,7 +26,8 @@ import { leagueFormat } from "../domain/types.ts";
 import type { SlackMessage } from "../domain/slack.ts";
 import { CHANNEL_PING, slackEscape } from "../domain/slack.ts";
 import type { ShamePhase, ShameTargets } from "../domain/shame.ts";
-import { SHAME_NOW_COOLDOWN_MS, shameSettings, shameTargets, shameText } from "../domain/shame.ts";
+import { SHAME_NOW_COOLDOWN_MS, shameSettings, shameTargets, shameText, timeLeft, urgencyFor, whoPhrase } from "../domain/shame.ts";
+import { shameWriterFor } from "../ai/shameWriter.ts";
 import type { Deps } from "./leagues.ts";
 import { loadVotingTurnout } from "./matchups.ts";
 import type { TickHook } from "./tick.ts";
@@ -81,7 +82,9 @@ async function shameMessage(
   slot: number,
 ): Promise<SlackMessage> {
   const names = await Promise.all(targets.named.map((id) => deps.users.getDisplayName(id)));
-  const line = shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: slackEscape });
+  const line =
+    (await aiLine(deps, round, phase, names, targets.anonymous, msLeft)) ??
+    shameText({ roundId: round.id, phase, theme: round.theme, names, anonymous: targets.anonymous, msLeft, slot, escape: slackEscape });
   const text = `${CHANNEL_PING} ${line}`;
   const blocks: unknown[] = [{ type: "section", text: { type: "mrkdwn", text } }];
   const link = leagueUrl(round.leagueId);
@@ -90,6 +93,35 @@ async function shameMessage(
     blocks.push({ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: label, emoji: true }, url: link }] });
   }
   return { text, blocks };
+}
+
+/** A line written by Claude, with the names filled in, or undefined when
+ *  there's no writer or it failed (the caller then uses a template). */
+async function aiLine(
+  deps: Deps,
+  round: Round,
+  phase: ShamePhase,
+  names: readonly string[],
+  anonymous: number,
+  msLeft: number | undefined,
+): Promise<string | undefined> {
+  const writer = shameWriterFor(deps);
+  if (!writer) return undefined;
+  try {
+    const line = await writer.write({
+      phase,
+      urgency: urgencyFor(msLeft),
+      theme: round.theme,
+      count: names.length + anonymous,
+      timeLeft: msLeft === undefined ? undefined : timeLeft(msLeft),
+    });
+    // Escape the model's words first, then add the (separately escaped) names.
+    const who = whoPhrase(names.map(slackEscape), anonymous);
+    return slackEscape(line).replace("{who}", () => who);
+  } catch (err) {
+    console.warn(`AI Shame Post line for round ${round.id} failed, using a template:`, err instanceof Error ? err.message : err);
+    return undefined;
+  }
 }
 
 /** The offset to warn at now, if any: the most urgent one whose time has come

@@ -87,6 +87,14 @@ export class MusicLeagueStack extends Stack {
       description: "Spotify app credentials JSON {clientId, clientSecret} — set out-of-band.",
     });
 
+    // ---- Anthropic API key (AI-written Shame Post lines) ----
+    // Created with a random placeholder; the real key (sk-ant-…) is set
+    // out-of-band. Until it is, the Shame Post uses its templates.
+    const anthropicSecret = new secretsmanager.Secret(this, "AnthropicSecret", {
+      secretName: "music-league/anthropic",
+      description: "Anthropic API key (plain string, sk-ant-…) for Shame Post lines; set out-of-band.",
+    });
+
     // ---- API Lambda (one function, internal route table) ----
     const apiFn = new NodejsFunction(this, "ApiFn", {
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -98,6 +106,7 @@ export class MusicLeagueStack extends Stack {
         TABLE_NAME: table.tableName,
         USER_POOL_ID: userPool.userPoolId,
         SPOTIFY_SECRET_ID: spotifySecret.secretArn,
+        ANTHROPIC_SECRET_ID: anthropicSecret.secretArn,
       },
       // ESM output matches the source; esbuild resolves the `.ts` import
       // extensions and tree-shakes the unused (local-server) paths.
@@ -107,6 +116,7 @@ export class MusicLeagueStack extends Stack {
     table.grantReadWriteData(apiFn);
     userPool.grant(apiFn, "cognito-idp:ListUsers"); // resolve display names
     spotifySecret.grantRead(apiFn);
+    anthropicSecret.grantRead(apiFn); // "Shame now"
 
     // ---- Scheduled tick (SLK-01) ----
     // Runs the timed-league auto-advance on a clock, so a phase whose deadline
@@ -127,12 +137,14 @@ export class MusicLeagueStack extends Stack {
         TABLE_NAME: table.tableName,
         USER_POOL_ID: userPool.userPoolId,
         SPOTIFY_SECRET_ID: spotifySecret.secretArn,
+        ANTHROPIC_SECRET_ID: anthropicSecret.secretArn,
       },
       bundling: { format: OutputFormat.ESM, minify: false, target: "node22" },
     });
     table.grantReadWriteData(tickFn);
     userPool.grant(tickFn, "cognito-idp:ListUsers"); // reveal results name submitters
     spotifySecret.grantRead(tickFn); // closing submissions creates the Spotify playlist
+    anthropicSecret.grantRead(tickFn); // timed Shame Post warnings
 
     new events.Rule(this, "TickSchedule", {
       description: "SLK-01: advance timed league rounds on schedule",

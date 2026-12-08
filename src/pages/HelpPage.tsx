@@ -707,8 +707,10 @@ export function HelpPage() {
             <p>
               The Shame Post is the league's heckler. It names people who still owe a
               song (while submitting) or a vote (while voting), and the jokes get more
-              dramatic as the deadline gets closer. It's silly, never mean. It never
-              mentions anyone's song or how they voted.
+              dramatic as the deadline gets closer. Each line is written fresh by AI
+              (Claude); only the round's theme and how many people are late go to the
+              AI, never anyone's name, and the names are added afterwards. It's silly,
+              never mean. It never mentions anyone's song or how they voted.
             </p>
             <dl className="help-defs">
               <dt>When it posts</dt>
