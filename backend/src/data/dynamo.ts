@@ -11,6 +11,7 @@
 //   Invite        PK=INVITE#<code>    SK=META
 //   Slack         PK=SLACK#<leagueId> SK=CONFIG   (webhook URLs: secrets, never returned; SLK-02; leagueBotEvents, SLK-03)
 //   Slack notice  PK=ROUND#<roundId>  SK=NOTICE#<key>   (a once-only Slack post's claim + outcome; SLK-03)
+//   Banned songs  PK=ROUND#<roundId>  SK=BANNED   (the owner's secret list; never on the round item)
 //
 // Every Repository method is implemented here (handlers reach them only
 // through the port). dynamo.test.ts exercises the item mapping and the
@@ -28,7 +29,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
-import type { Ballot, League, LeagueSettings, MatchupTally, Round, SongTally, Submission } from "../domain/types.ts";
+import type { Ballot, League, LeagueSettings, MatchupTally, Round, SongTally, Submission, Track } from "../domain/types.ts";
 import { leagueFormat } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import { mergePointDeltas, recordIncrements } from "../domain/standings.ts";
@@ -847,6 +848,23 @@ export class DynamoRepository implements Repository {
   // Under the round's own partition (like submissions and ballots), so the
   // league cascade delete removes them; their SK prefix keeps them out of the
   // SUB# / BALLOT# queries.
+  async getBannedTracks(roundId: string): Promise<Track[]> {
+    const res = await this.doc.send(
+      new GetCommand({ TableName: this.tableName, Key: { PK: `ROUND#${roundId}`, SK: "BANNED" } }),
+    );
+    return Array.isArray(res.Item?.tracks) ? (res.Item.tracks as Track[]) : [];
+  }
+  async setBannedTracks(roundId: string, tracks: Track[]): Promise<void> {
+    const Key = { PK: `ROUND#${roundId}`, SK: "BANNED" };
+    if (!tracks.length) {
+      await this.doc.send(new DeleteCommand({ TableName: this.tableName, Key }));
+      return;
+    }
+    await this.doc.send(
+      new PutCommand({ TableName: this.tableName, Item: { ...Key, entity: "bannedSongs", roundId, tracks } }),
+    );
+  }
+
   private noticeKey(roundId: string, key: string) {
     return { PK: `ROUND#${roundId}`, SK: `NOTICE#${key}` };
   }

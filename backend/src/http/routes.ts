@@ -13,6 +13,7 @@ import * as providers from "../handlers/providers.ts";
 import * as slack from "../handlers/slack.ts";
 import * as shame from "../handlers/shame.ts";
 import * as remind from "../handlers/remind.ts";
+import * as banned from "../handlers/banned.ts";
 
 export interface RouteRequest {
   /** The authenticated caller's user id (Cognito `sub`, or a dev stub locally). */
@@ -218,6 +219,18 @@ export function buildRoutes(deps: Deps): Route[] {
           voteDeadline: asOptString(body.voteDeadline),
         });
       },
+    },
+    {
+      // The owner's banned songs for a round (secret from members).
+      method: "GET",
+      pattern: "/leagues/:leagueId/rounds/:roundId/banned",
+      handler: (req) => banned.getBannedSongs(deps, req.caller, req.params.leagueId!, req.params.roundId!),
+    },
+    {
+      method: "PUT",
+      pattern: "/leagues/:leagueId/rounds/:roundId/banned",
+      handler: (req) =>
+        banned.setBannedSongs(deps, req.caller, req.params.leagueId!, req.params.roundId!, asRecord(req.body).tracks),
     },
     {
       method: "POST",

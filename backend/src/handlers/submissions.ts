@@ -14,6 +14,7 @@ import { leagueFormat } from "../domain/types.ts";
 import { badRequest, forbidden, notFound } from "../domain/errors.ts";
 import { anonymousSong, departedParticipants, inAnonymousOrder } from "../domain/matchups.ts";
 import type { AnonSong } from "../domain/matchups.ts";
+import { bannedSongMessage, findBannedTrack } from "../domain/banned.ts";
 import { autoAdvanceRound } from "./progression.ts";
 import type { Deps } from "./leagues.ts";
 
@@ -22,7 +23,7 @@ const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ?
 const deadlinePassed = (iso?: string): boolean => (iso ? Date.now() > new Date(iso).getTime() : false);
 
 /** Keep only the known, normalized Track fields — never store arbitrary input. */
-function normalizeTrack(raw: unknown): Track {
+export function normalizeTrack(raw: unknown): Track {
   if (!raw || typeof raw !== "object") throw badRequest("Pick a song to submit.");
   const t = raw as Record<string, unknown>;
   if (!str(t.title).trim()) throw badRequest("That track is missing a title.");
@@ -91,6 +92,7 @@ export async function submitSong(
   if (deadlinePassed(round.submissionDeadline)) throw badRequest("The submission deadline has passed.");
 
   const track = normalizeTrack(input?.track);
+  if (findBannedTrack(track, await deps.repo.getBannedTracks(roundId))) throw badRequest(bannedSongMessage(track));
   const allowance = league.settings.submissionsPerPlayer || 1;
   const mine = await deps.repo.getSubmissionsForUser(roundId, caller);
 

@@ -12,6 +12,7 @@ import type { Track } from "../music";
 import type { CreateRoundInput, DataClient, EditableLeagueSettings, MyShameStatus, ReminderResult, ShameNowResult, SlackSettingsPatch } from "./client";
 import type { SlackBot, SlackConnection, SlackStatus } from "../../backend/src/domain/slack.ts";
 import { isNudgePace, isTimeZone, nudgeSettings } from "../../backend/src/domain/nudges.ts";
+import { MAX_BANNED_SONGS, bannedSongMessage, findBannedTrack } from "../../backend/src/domain/banned.ts";
 import { SHAME_NOW_COOLDOWN_MS, parseShameOffsets, shameSettings, shameText } from "../../backend/src/domain/shame.ts";
 import { LEAGUE_BOT_EVENTS, REMINDER_COOLDOWN_MS, SLACK_BOT_NAMES, isSlackBot, leagueBotEvents, parseWebhookUrl, slackStatus } from "../../backend/src/domain/slack.ts";
 import {
@@ -136,6 +137,29 @@ export class MockClient implements DataClient {
     round.status = status;
     return round;
   }
+  // The owner's banned songs per round, enforced on submit like the API.
+  private banned = new Map<string, Track[]>();
+
+  async getBannedSongs(leagueId: string, roundId: string): Promise<Track[]> {
+    this.roundOwner(leagueId);
+    return this.banned.get(roundId) ?? [];
+  }
+  async setBannedSongs(leagueId: string, roundId: string, tracks: Track[]): Promise<Track[]> {
+    this.roundOwner(leagueId);
+    if (rounds.find((r) => r.id === roundId)?.status !== "draft") {
+      throw new Error("Banned songs are locked once the round opens for submissions.");
+    }
+    const kept: Track[] = [];
+    for (const track of tracks) if (!findBannedTrack(track, kept)) kept.push(track);
+    if (kept.length > MAX_BANNED_SONGS) throw new Error(`You can ban up to ${MAX_BANNED_SONGS} songs per round.`);
+    this.banned.set(roundId, kept);
+    return kept;
+  }
+  private roundOwner(leagueId: string): void {
+    if (getLeagueDetail(leagueId)?.league.ownerId !== currentUser.id) {
+      throw new Error("Only the league owner can manage rounds.");
+    }
+  }
   async revealRound(roundId: string): Promise<RoundResults> {
     if (isHeadToHeadRound(roundId)) return revealHeadToHeadRound(roundId);
     const round = rounds.find((r) => r.id === roundId);
@@ -156,6 +180,7 @@ export class MockClient implements DataClient {
   }
 
   async submitSong(roundId: string, track: Track, comment?: string): Promise<Submission> {
+    if (findBannedTrack(track, this.banned.get(roundId) ?? [])) throw new Error(bannedSongMessage(track));
     if (isHeadToHeadRound(roundId)) return submitHeadToHeadSong(roundId, track, comment);
     const mine = this.mySubs.get(roundId) ?? [];
     const allowance = this.allowanceForRound(roundId);

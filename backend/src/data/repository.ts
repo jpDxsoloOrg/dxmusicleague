@@ -4,7 +4,7 @@
 //   - DynamoRepository (data/dynamo.ts)   — the real single-table backend
 // Swapping which one a handler runs against is the whole point of the seam.
 
-import type { Ballot, League, LeagueSettings, Round, Submission } from "../domain/types.ts";
+import type { Ballot, League, LeagueSettings, Round, Submission, Track } from "../domain/types.ts";
 import type { StandingPointsDelta, StandingRecordDelta, StandingTotals } from "../domain/standings.ts";
 import type { SeasonFreeze } from "../domain/freeze.ts";
 import type { LeagueBotEvents, SlackBot, SlackConnection, SlackNotice } from "../domain/slack.ts";
@@ -195,6 +195,14 @@ export interface Repository {
   /** Add (`spared`) or remove a member's "Spare me" opt-out (SLK-04). One
    *  atomic set update, so two members toggling at once don't lose either. */
   setShameOptOut(leagueId: string, userId: string, spared: boolean): Promise<void>;
+
+  // ---- Banned songs ----
+  /** The tracks the owner banned from this round (empty if none). Its own
+   *  item, never on the round, so no round payload can carry the list.
+   *  Removed with the league by `deleteLeague`. */
+  getBannedTracks(roundId: string): Promise<Track[]>;
+  /** Replace the round's banned tracks; an empty list removes them. */
+  setBannedTracks(roundId: string, tracks: Track[]): Promise<void>;
 
   // ---- Once-only Slack posts (SLK-03/04) ----
   /** Claim the right to send the post `key` for this round: creates its

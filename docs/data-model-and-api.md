@@ -41,6 +41,8 @@ browse): a filtered `Scan` for the league META rows (`scanLeagues` in
 | Slack webhooks | `SLACK#<leagueId>` | `CONFIG` | `leagueBot{webhookUrl, connectedAt}`, `shamePost{…}`. Secrets: never returned by any route (SLK-02). `leagueBotEvents{roundOpen, listening, voting, results}` (SLK-03). `shamePostSettings{enabled, offsetsHours}`, `shameOptOuts` (string set of user ids) (SLK-04) |
 | Slack notice | `ROUND#<roundId>` | `NOTICE#<key>` | `status (pending/sent/failed), attempts, updatedAt, error`: the once-only claim for one Slack post, e.g. `leagueBot:voting` (SLK-03), `shamePost:voting:6h` or `shamePost:submitting:now` (SLK-04; the "now" notice is re-claimed once it is 6 hours old or failed), `leagueBot:<phase>:reminder` (the owner's reminder; re-claimed once it is an hour old or failed) |
 
+| Banned songs | `ROUND#<roundId>` | `BANNED` | `tracks` (up to 3 `Track`s): the owner's secret list. Its own item, never on the round, so no round or league payload carries it; deleted when emptied and with the league |
+
 `index4` = zero-padded round number (`ROUND#0001`) so rounds sort in order within the league
 partition.
 
@@ -506,6 +508,18 @@ inline. The reminder is written inline with a 9-second limit.
   the League Bot isn't connected, when everyone's in, or when a reminder went out for this phase
   less than an hour ago (a failed attempt may be retried straight away). It answers 502 with
   Slack's reason if the post fails.
+
+**Banned songs.** The owner can lock up to 3 songs out of a round before it opens. Members are
+never told which songs, or how many: no post or payload mentions them. A player finds out only
+by trying one.
+
+- `GET /leagues/{leagueId}/rounds/{roundId}/banned`: owner only → `Track[]`, in any status.
+- `PUT /leagues/{leagueId}/rounds/{roundId}/banned` `{ tracks: Track[] }`: owner only, draft
+  rounds only (400 once the round has opened), at most 3. Versions of one song count once.
+  → the saved `Track[]`; an empty list clears it.
+- `POST /rounds/{roundId}/submission` answers 400 for a banned song, with a playful line
+  naming the song the player tried. It matches the same track on the same service, or the same
+  title (ignoring remaster/live/feat. tags) by an overlapping artist, on any service.
 
 **The Shame Post (SLK-04).** Deadline warnings on the second bot, naming who still owes
 songs (submitting) or a ballot (voting). Who gets named follows the who-voted panel: in a

@@ -42,7 +42,7 @@ function makeRoundId(leagueId: string, index: number): string {
 }
 
 /** Load the league and assert the caller owns it. */
-async function requireOwnedLeague(deps: Deps, caller: string, leagueId: string) {
+export async function requireOwnedLeague(deps: Deps, caller: string, leagueId: string) {
   const league = await deps.repo.getLeague(leagueId);
   if (!league) throw notFound("That league doesn't exist.");
   if (league.ownerId !== caller) throw forbidden("Only the league owner can manage rounds.");
