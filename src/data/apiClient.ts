@@ -202,6 +202,15 @@ export class ApiClient implements DataClient {
       body: JSON.stringify({ status }),
     });
   }
+  getBannedSongs(leagueId: string, roundId: string): Promise<Track[]> {
+    return request<Track[]>(`/leagues/${enc(leagueId)}/rounds/${enc(roundId)}/banned`);
+  }
+  setBannedSongs(leagueId: string, roundId: string, tracks: Track[]): Promise<Track[]> {
+    return request<Track[]>(`/leagues/${enc(leagueId)}/rounds/${enc(roundId)}/banned`, {
+      method: "PUT",
+      body: JSON.stringify({ tracks }),
+    });
+  }
   async revealRound(roundId: string): Promise<RoundResults> {
     return toRoundResults(await request<RoundResultsWire>(`/rounds/${enc(roundId)}/reveal`, { method: "POST" }));
   }

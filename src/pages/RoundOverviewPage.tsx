@@ -12,6 +12,7 @@ import { formatCountdown } from "../lib/time";
 import { listenUrl } from "../lib/listenUrl";
 import { Avatar } from "../components/Avatar";
 import { TrackArt } from "../components/TrackArt";
+import { BannedSongsPanel } from "../components/BannedSongsPanel";
 import { StandingsTable } from "../components/StandingsTable";
 import { formatRecord, leagueHasDraws } from "../lib/record";
 import "./RoundOverviewPage.css";
@@ -602,6 +603,9 @@ function OwnerRoundControl({
           <ReminderButton leagueId={league.id} roundId={currentRound.id} />
           <ShameNowButton leagueId={league.id} roundId={currentRound.id} />
         </>
+      )}
+      {currentRound && (status === "draft" || status === "submitting") && (
+        <BannedSongsPanel key={currentRound.id} league={league} round={currentRound} />
       )}
       {locksSeason && (
         <span className="owner-hint">🔒 Opening round 1 draws the schedule and closes the league to new players.</span>

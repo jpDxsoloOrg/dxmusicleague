@@ -19,6 +19,8 @@ import type { PostFacts, PostStory, PostWriter } from "../ai/postWriter.ts";
 import { acceptStory } from "../ai/postWriter.ts";
 import type { AnnouncementJob } from "../slack/handoff.ts";
 
+import { setBannedSongs } from "./banned.ts";
+
 const OWNER = "u-me";
 const PLAYERS = ["u-me", "u-sarah", "u-james"];
 const BOT_URL = "https://hooks.slack.com/services/T0ABC123/B0BOT111/abcdEFGH1234wxyz";
@@ -138,6 +140,16 @@ test("before the reveal: no players, no tokens; listening gets the song titles m
   assert.match(f.sent[0]!.text, /Get ready\.\n\n📝 _Rain or shine_\n🎵 Submit your song\./);
   assert.match(f.sent[1]!.text, /🎵 3 songs in the playlist\./);
   assert.match(f.sent[2]!.text, /🗳️ Get your votes in\./);
+});
+
+test("round open: banned songs stay a surprise — no count, no titles, in the AI facts or the post", async () => {
+  const banned = [1, 2].map((n) => ({ id: `b${n}`, provider: "mock", providerTrackId: `b${n}`, title: `Forbidden ${n}`, artists: [`Nope ${n}`] }));
+  const { writer, calls } = recordingWriter({ ...STORY, intro: ["Get ready."], afterResults: [], afterLeaderboard: [] });
+  const f = await fixture(writer);
+  await setBannedSongs(f.deps, OWNER, f.leagueId, f.roundId, banned);
+  await updateRound(f.deps, OWNER, f.leagueId, f.roundId, { status: "submitting" });
+  assert.doesNotMatch(JSON.stringify(calls), /Forbidden|Nope|banned/i);
+  assert.doesNotMatch(f.sent[0]!.text, /Forbidden|Nope|banned|🚫/i);
 });
 
 test("when the writer fails, the fixed message goes out", async () => {

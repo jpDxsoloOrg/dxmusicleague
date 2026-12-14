@@ -55,6 +55,7 @@ export class MemoryRepository implements Repository {
   private standings = new Map<string, StoredStanding>();
   private slack = new Map<string, SlackConnection>(); // leagueId -> webhooks (SLK-02)
   private notices = new Map<string, SlackNotice>(); // `${roundId}/${key}` (SLK-03)
+  private banned = new Map<string, Track[]>(); // roundId -> banned tracks
 
   /** `seed` loads the fixture leagues (local dev; handler tests pass false).
    *  `now` is the clock the seed is laid out from — its deadlines and
@@ -165,6 +166,7 @@ export class MemoryRepository implements Repository {
     for (const key of this.notices.keys()) {
       if (roundSet.has(key.split("/")[0]!)) this.notices.delete(key);
     }
+    for (const id of roundIds) this.banned.delete(id);
     for (const key of this.standings.keys()) {
       if (key.startsWith(`${leagueId}/`)) this.standings.delete(key);
     }
@@ -341,6 +343,13 @@ export class MemoryRepository implements Repository {
     else set.delete(userId);
     conn.shameOptOuts = [...set];
     this.slack.set(leagueId, conn);
+  }
+  async getBannedTracks(roundId: string): Promise<Track[]> {
+    return structuredClone(this.banned.get(roundId) ?? []);
+  }
+  async setBannedTracks(roundId: string, tracks: Track[]): Promise<void> {
+    if (tracks.length) this.banned.set(roundId, structuredClone(tracks));
+    else this.banned.delete(roundId);
   }
   async claimSlackNotice(roundId: string, key: string, at: string): Promise<boolean> {
     const id = `${roundId}/${key}`;

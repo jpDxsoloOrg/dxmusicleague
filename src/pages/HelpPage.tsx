@@ -557,6 +557,7 @@ export function HelpPage() {
             </p>
             <ol className="help-steps">
               <li><strong>Create round</strong> — type the theme for the next round to create it as a <StatusPill pill="draft">Draft</StatusPill>.</li>
+              <li><strong>🚫 Banned songs</strong> (optional) — while the round is a draft, search for up to 3 too-obvious songs to lock out. Only you see the list; a player who tries one gets a cheeky “nice try” instead, so they never reach the playlist. The list locks when the round opens.</li>
               <li><strong>Open for submissions</strong> — moves it to <StatusPill pill="submitting">Submitting</StatusPill> so players can add songs.</li>
               <li><strong>Close submissions &amp; reveal songs</strong> — moves it to <StatusPill pill="previewing">Listening</StatusPill> and, in a Spotify league, builds the playlist.</li>
               <li><strong>Open voting</strong> — moves it to <StatusPill pill="voting">Voting</StatusPill>.</li>

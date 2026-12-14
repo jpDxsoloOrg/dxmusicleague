@@ -99,6 +99,10 @@ export interface DataClient {
   /** Owner-only: close voting and reveal — resolves to the round's results
    *  (same union as `getResults`). */
   revealRound(roundId: string): Promise<RoundResults>;
+  /** Owner only: the round's banned songs (secret from members). */
+  getBannedSongs(leagueId: string, roundId: string): Promise<Track[]>;
+  /** Owner only, draft rounds only: replace the banned songs (up to 3). */
+  setBannedSongs(leagueId: string, roundId: string, tracks: Track[]): Promise<Track[]>;
 
   // ---- Submissions ----
   /** Submit a pick. Allowance 1 → replaces the existing pick; larger → adds

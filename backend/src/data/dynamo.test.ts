@@ -25,7 +25,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BatchWriteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { BatchWriteCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { DynamoRepository, isTransactionConflict, retryOnTransactionConflict } from "./dynamo.ts";
 import { MemoryUserDirectory } from "./memory.ts";
 import { rematchLeague } from "../handlers/leagues.ts";
@@ -189,6 +189,10 @@ function fakeRepo(): { repo: DynamoRepository; table: Map<string, Item>; sent: u
       const pk = values[":pk"];
       const prefix = String(values[":m"] ?? values[":s"] ?? values[":b"] ?? values[":r"] ?? "");
       return { Items: [...table.values()].filter((it) => it.PK === pk && String(it.SK).startsWith(prefix)) };
+    }
+    if (cmd instanceof DeleteCommand) {
+      table.delete(key(cmd.input.Key?.PK, cmd.input.Key?.SK));
+      return {};
     }
     if (cmd instanceof BatchWriteCommand) {
       // deleteLeague's cascade: batches of DeleteRequests (a missing key is a no-op).
@@ -1303,4 +1307,17 @@ test("rematchLeague over DynamoRepository: concurrent requests leave ONE league 
     // And asking again returns it.
     assert.equal((await rematchLeague(deps, "u-owner", "old")).id, winner.id);
   }
+});
+
+test("banned songs: their own ROUND#<id>/BANNED item, kept out of the SUB# query; an empty list deletes it", async () => {
+  const { repo, table } = fakeRepo();
+  const track = { id: "t1", provider: "spotify" as const, providerTrackId: "sp1", title: "Wonderwall", artists: ["Oasis"] };
+  await repo.setBannedTracks("r1", [track]);
+  assert.deepEqual(table.get("ROUND#r1|BANNED")?.tracks, [track]);
+  assert.deepEqual(await repo.getBannedTracks("r1"), [track]);
+  assert.deepEqual(await repo.getSubmissionsForRound("r1"), []);
+
+  await repo.setBannedTracks("r1", []);
+  assert.equal(table.has("ROUND#r1|BANNED"), false);
+  assert.deepEqual(await repo.getBannedTracks("r1"), []);
 });
