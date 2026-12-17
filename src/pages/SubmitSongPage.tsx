@@ -136,7 +136,7 @@ function SubmitForm({ detail }: { detail: LeagueDetail }) {
           <div className="submitted-check">✓</div>
           <h2>Song submitted!</h2>
           <p>
-            <strong>{selected.title}</strong> by {selected.artists.join(", ")} is locked in for
+            <strong>{selected.title}</strong> by {selected.artists.join(", ")} is in for
             “{theme}”.
           </p>
           {multi && remaining > 0 && (

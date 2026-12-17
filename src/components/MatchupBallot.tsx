@@ -271,7 +271,7 @@ function describe(m: MatchupView, picked: boolean): { status: string; tone: stri
   const state = viewMatchupState(m);
   if (m.isMine) {
     return {
-      status: "Locked",
+      status: "Your matchup",
       tone: "mine",
       note:
         state === "contest"
