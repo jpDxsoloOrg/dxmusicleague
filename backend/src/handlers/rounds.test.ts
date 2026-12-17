@@ -355,6 +355,182 @@ test("a stored empty h2hParticipants reads as a lobby everywhere: joins work, an
   await assert.rejects(joinLeague(deps, "u-5", "DUEL-1"), isStatus(409, SEASON_LOCKED_MESSAGE));
 });
 
+// ---- HTH-19: a lobby leave racing the round-1 freeze ----
+
+test("a member who leaves between the open's member snapshot and its freeze write is dropped from the order by a re-plan", async () => {
+  const { deps, repo, freezes } = await setup([h2hLeague()], [draft("h2h", 1)]);
+  const write = repo.freezeH2HSeason;
+  let initial: SeasonFreeze | undefined;
+  repo.freezeH2HSeason = async (leagueId, plan, replacesSalt) => {
+    if (!initial) {
+      initial = plan;
+      await leaveLeague(deps, "u-3", "h2h", "u-3");
+    }
+    return write(leagueId, plan, replacesSalt);
+  };
+  await open(deps, "h2h", 1);
+
+  assert.equal(initial?.participants.length, 5); // planned from the stale snapshot…
+  assert.ok(initial?.participants.includes("u-3"));
+  const stored = (await repo.getLeague("h2h"))!;
+  assert.deepEqual(sorted(stored.h2hParticipants), sorted([OWNER, "u-2", "u-4", "u-5"])); // …re-planned without u-3
+  assert.equal(stored.roundCount, 3); // 4 players, not the 5-player 5
+  assert.notEqual(stored.h2hSalt, initial?.salt);
+  assert.deepEqual(freezes, [true, true]); // the freeze, then its one re-plan
+  assert.equal((await repo.getRound("h2h~0001"))?.status, "submitting");
+  // The leaver is out for good, like any post-freeze leave.
+  await assert.rejects(joinLeague(deps, "u-3", "DUEL-1"), isStatus(409));
+});
+
+test("a join and a leave both landing before the freeze write: the order is exactly the current members", async () => {
+  const { deps, repo } = await setup([h2hLeague({ memberIds: FIVE.slice(0, 4) })], [draft("h2h", 1)]);
+  const write = repo.freezeH2HSeason;
+  let first = true;
+  repo.freezeH2HSeason = async (leagueId, plan, replacesSalt) => {
+    if (first) {
+      first = false;
+      await joinLeague(deps, "u-late", "DUEL-1");
+      await leaveLeague(deps, "u-2", "h2h", "u-2");
+    }
+    return write(leagueId, plan, replacesSalt);
+  };
+  await open(deps, "h2h", 1);
+  const stored = (await repo.getLeague("h2h"))!;
+  assert.deepEqual(sorted(stored.h2hParticipants), sorted(stored.memberIds));
+  assert.deepEqual(sorted(stored.h2hParticipants), sorted([OWNER, "u-3", "u-4", "u-late"]));
+  assert.equal((await repo.getRound("h2h~0001"))?.status, "submitting");
+});
+
+test("a leave landing between the re-plan's read and its write is caught by the next pass", async () => {
+  const { deps, repo, freezes } = await setup([h2hLeague({ memberIds: FIVE.slice(0, 4) })], [draft("h2h", 1)]);
+  const write = repo.freezeH2HSeason;
+  let calls = 0;
+  repo.freezeH2HSeason = async (leagueId, plan, replacesSalt) => {
+    calls++;
+    if (calls === 1) await joinLeague(deps, "u-late", "DUEL-1"); // forces a re-plan…
+    if (calls === 2) await leaveLeague(deps, "u-4", "h2h", "u-4"); // …which a leave overtakes
+    return write(leagueId, plan, replacesSalt);
+  };
+  await open(deps, "h2h", 1);
+  const stored = (await repo.getLeague("h2h"))!;
+  assert.deepEqual(sorted(stored.h2hParticipants), sorted([OWNER, "u-2", "u-3", "u-late"]));
+  assert.deepEqual(freezes, [true, true, true]);
+});
+
+test("a leave that drops the lobby below the minimum unfreezes it, restores roundCount, and refuses the open", async () => {
+  const { deps, repo, freezes } = await setup([h2hLeague({ memberIds: [OWNER, "u-2"], roundCount: 7 })], [draft("h2h", 1)]);
+  const write = repo.freezeH2HSeason;
+  repo.freezeH2HSeason = async (leagueId, plan, replacesSalt) => {
+    await leaveLeague(deps, "u-2", "h2h", "u-2");
+    return write(leagueId, plan, replacesSalt);
+  };
+  await assert.rejects(open(deps, "h2h", 1), isStatus(400, H2H_MIN_PLAYERS_MESSAGE));
+  repo.freezeH2HSeason = write;
+
+  const stored = (await repo.getLeague("h2h"))!;
+  assert.equal(stored.h2hParticipants, undefined);
+  assert.equal(stored.h2hSalt, undefined);
+  assert.equal(stored.roundCount, 7); // what the owner typed, not the 1-round freeze
+  assert.equal((await repo.getRound("h2h~0001"))?.status, "draft");
+  assert.deepEqual(freezes, [true]); // the freeze landed, then was undone; no re-plan
+
+  // It's a lobby again: someone joins, and round 1 opens and freezes normally.
+  await joinLeague(deps, "u-3", "DUEL-1");
+  await open(deps, "h2h", 1);
+  assert.deepEqual(sorted((await repo.getLeague("h2h"))?.h2hParticipants), sorted([OWNER, "u-3"]));
+  assert.equal((await repo.getRound("h2h~0001"))?.status, "submitting");
+});
+
+test("an unfreeze that loses to another request loops: the next pass unfreezes over the new salt", async () => {
+  const { deps, repo } = await setup([h2hLeague({ memberIds: [OWNER, "u-2"], roundCount: 7 })], [draft("h2h", 1)]);
+  const write = repo.freezeH2HSeason;
+  repo.freezeH2HSeason = async (leagueId, plan, replacesSalt) => {
+    await leaveLeague(deps, "u-2", "h2h", "u-2");
+    return write(leagueId, plan, replacesSalt);
+  };
+  const unfreeze = repo.unfreezeH2HSeason.bind(repo);
+  const outcomes: boolean[] = [];
+  repo.unfreezeH2HSeason = async (leagueId, replacesSalt, roundCount) => {
+    if (outcomes.length === 0) {
+      // A concurrent opener re-plans (from its stale view) just before ours.
+      const racer: SeasonFreeze = { participants: [OWNER, "u-2"], salt: "ab".repeat(16), roundCount: 1 };
+      assert.equal(await write(leagueId, racer, replacesSalt), true);
+    }
+    const won = await unfreeze(leagueId, replacesSalt, roundCount);
+    outcomes.push(won);
+    return won;
+  };
+  await assert.rejects(open(deps, "h2h", 1), isStatus(400, H2H_MIN_PLAYERS_MESSAGE));
+  assert.deepEqual(outcomes, [false, true]);
+  const stored = (await repo.getLeague("h2h"))!;
+  assert.equal(stored.h2hParticipants, undefined);
+  assert.equal(stored.roundCount, 7);
+  assert.equal((await repo.getRound("h2h~0001"))?.status, "draft");
+});
+
+test("a store that never settles gives up after MAX_ORDER_SETTLES passes, round 1 left draft", async () => {
+  const { deps, repo } = await setup([h2hLeague({ memberIds: FIVE.slice(0, 4) })], [draft("h2h", 1)]);
+  const write = repo.freezeH2HSeason;
+  await joinLeague(deps, "u-late", "DUEL-1"); // order will always lack u-late…
+  repo.freezeH2HSeason = async (leagueId, plan, replacesSalt) =>
+    replacesSalt === undefined ? write(leagueId, { ...plan, participants: FIVE.slice(0, 4) }, replacesSalt) : false; // …and every re-plan loses
+  await assert.rejects(open(deps, "h2h", 1), (e: unknown) => !(e instanceof ApiError) && /didn't settle/.test((e as Error).message));
+  assert.equal((await repo.getRound("h2h~0001"))?.status, "draft");
+});
+
+test("round 1 already open (a second concurrent open) and a member leaves: the order isn't reshuffled or unfrozen", async () => {
+  for (const [members, leaver] of [[FIVE, "u-3"], [[OWNER, "u-2"], "u-2"]] as const) {
+    const { deps, repo, freezes } = await setup([h2hLeague({ memberIds: [...members] })], [draft("h2h", 1)]);
+    const unfreezes: string[] = [];
+    const unfreeze = repo.unfreezeH2HSeason.bind(repo);
+    repo.unfreezeH2HSeason = async (leagueId, replacesSalt, roundCount) => {
+      unfreezes.push(leagueId);
+      return unfreeze(leagueId, replacesSalt, roundCount);
+    };
+    const write = repo.freezeH2HSeason;
+    let planned: SeasonFreeze | undefined;
+    repo.freezeH2HSeason = async (leagueId, plan, replacesSalt) => {
+      if (!planned) {
+        planned = plan;
+        // The other open gets all the way through first — round 1 is written
+        // as submitting — and then the member leaves.
+        await write(leagueId, plan);
+        await repo.updateRound({ ...(await repo.getRound("h2h~0001"))!, status: "submitting" });
+        await leaveLeague(deps, leaver, "h2h", leaver);
+        return false; // (our own write lost to that other open's freeze)
+      }
+      return write(leagueId, plan, replacesSalt);
+    };
+    await open(deps, "h2h", 1);
+
+    const stored = (await repo.getLeague("h2h"))!;
+    assert.deepEqual(stored.h2hParticipants, planned?.participants, "the order stands, leaver included");
+    assert.ok(stored.h2hParticipants?.includes(leaver));
+    assert.equal(stored.h2hSalt, planned?.salt);
+    assert.equal(stored.roundCount, planned?.roundCount);
+    assert.deepEqual(unfreezes, []);
+    assert.deepEqual(freezes, [true]); // the other open's freeze; nothing re-planned after it
+    assert.equal((await repo.getRound("h2h~0001"))?.status, "submitting");
+  }
+});
+
+test("unfreezeH2HSeason (memory): lands only over the exact stored salt, restores roundCount, never on a missing league", async () => {
+  const { repo } = await setup([h2hLeague({ roundCount: 8 })]);
+  const freeze: SeasonFreeze = { participants: [...FIVE], salt: "cd".repeat(16), roundCount: 5 };
+  assert.equal(await repo.unfreezeH2HSeason("h2h", freeze.salt, 8), false); // un-frozen: no salt to replace
+  assert.equal(await repo.freezeH2HSeason("h2h", freeze), true);
+  assert.equal(await repo.unfreezeH2HSeason("h2h", "f".repeat(32), 8), false); // a salt we never read
+  assert.deepEqual((await repo.getLeague("h2h"))?.h2hParticipants, freeze.participants);
+  assert.equal(await repo.unfreezeH2HSeason("h2h", freeze.salt, 8), true);
+  const stored = (await repo.getLeague("h2h"))!;
+  assert.equal(stored.h2hParticipants, undefined);
+  assert.equal(stored.h2hSalt, undefined);
+  assert.equal(stored.roundCount, 8);
+  assert.equal(await repo.unfreezeH2HSeason("h2h", freeze.salt, 8), false); // the salt is spent
+  assert.equal(await repo.freezeH2HSeason("h2h", freeze), true); // un-frozen means the initial freeze lands again
+  assert.equal(await repo.unfreezeH2HSeason("gone", freeze.salt, 8), false);
+});
+
 test("H2H: no round 2 before round 1 has opened (the season length isn't known yet)", async () => {
   const { deps, repo } = await setup([h2hLeague({ roundCount: 8 })], [draft("h2h", 1)]);
   await assert.rejects(createRound(deps, OWNER, "h2h", { theme: "Two" }), isStatus(400, H2H_ROUND_ONE_FIRST_MESSAGE));

@@ -117,6 +117,17 @@ export function membersOutsideOrder(league: Pick<League, "format" | "h2hParticip
   return league.memberIds.filter((id) => !order.has(id));
 }
 
+/** Participants of a frozen order who are no longer members — they left
+ *  after the order was planned. Before round 1 is written that's still a
+ *  lobby leave, so round 1's open re-plans without them (handlers/rounds.ts);
+ *  once round 1 has opened they're walkovers. Empty for un-frozen and
+ *  standard leagues. */
+export function participantsNoLongerMembers(league: Pick<League, "format" | "h2hParticipants" | "memberIds">): string[] {
+  if (!seasonLocked(league)) return [];
+  const members = new Set(league.memberIds);
+  return (league.h2hParticipants ?? []).filter((id) => !members.has(id));
+}
+
 /** Why the season lock refuses `userId` a place in this league, or
  *  `undefined` when it doesn't apply (an un-frozen lobby, or a standard
  *  league). The one join gate both join paths (invite code and public claim)
