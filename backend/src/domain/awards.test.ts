@@ -220,6 +220,29 @@ test("Round Crusher (head-to-head): matchup wins count; a walkover doesn't; depa
   assert.equal(award.stat, "2 matchups won");
 });
 
+test("Round Crusher (standard): a departed player keeps the rounds they won", () => {
+  const recap = recapOf("standard", [member("a", { departed: true }), member("b")], [
+    stdSong(1, "a", 9, 1), stdSong(1, "b", 4, 2),
+    stdSong(2, "a", 7, 1), stdSong(2, "b", 6, 2),
+    stdSong(3, "b", 8, 1),
+  ]);
+  assert.deepEqual(winnerIds(computeAwards(recap, []), "round-crusher"), ["a"]);
+});
+
+test("Round Crusher (head-to-head): equal matchup wins share it; one win each is hidden", () => {
+  const tied = recapOf("headToHead", [member("a"), member("b"), member("c"), member("d")], [
+    ...contest(1, "a", "b", 3, 1), ...contest(1, "c", "d", 2, 0),
+    ...contest(2, "a", "d", 2, 1), ...contest(2, "c", "b", 4, 2),
+  ]);
+  const award = find(computeAwards(tied, []), "round-crusher")!;
+  assert.deepEqual(award.winners.map((w) => w.id), ["a", "c"]);
+  assert.equal(award.stat, "2 matchups won");
+  const once = recapOf("headToHead", [member("a"), member("b"), member("c"), member("d")], [
+    ...contest(1, "a", "b", 3, 1), ...contest(1, "c", "d", 2, 0),
+  ]);
+  assert.equal(find(computeAwards(once, []), "round-crusher"), undefined);
+});
+
 // ---- Steady Hand -----------------------------------------------------------------
 
 test("Steady Hand: the best average finish, standard only", () => {
@@ -409,6 +432,26 @@ test("Tastemaker (head-to-head): picked the matchup winners; draws don't count",
   assert.equal(found.stat, "3 of 3 picks on the money");
 });
 
+test("Tastemaker (head-to-head): ties share; hidden below three picks or two-thirds; a departed voter can win", () => {
+  const m1 = contest(1, "a", "b", 3, 1);
+  const m2 = contest(1, "c", "d", 2, 1);
+  const m3 = contest(2, "a", "c", 2, 0);
+  const songs = [...m1, ...m2, ...m3];
+  const winnerOf = (pair: RecapHeadToHeadSong[]) => pair.find((s) => s.outcome === "win")!.submissionId;
+  const loserOf = (pair: RecapHeadToHeadSong[]) => pair.find((s) => s.outcome === "loss")!.submissionId;
+  const recap = recapOf("headToHead", [member("x", { departed: true }), member("y"), member("a"), member("b"), member("c"), member("d")], songs);
+  const allRight = [winnerOf(m1), winnerOf(m2), winnerOf(m3)];
+
+  const tied = [vote(1, "x", {}, allRight), vote(1, "y", {}, allRight)];
+  assert.deepEqual(winnerIds(computeAwards(recap, tied), "tastemaker"), ["x", "y"]);
+
+  const twoPicks = [vote(1, "y", {}, [winnerOf(m1), winnerOf(m2)])];
+  assert.equal(find(computeAwards(recap, twoPicks), "tastemaker"), undefined);
+
+  const oneInThree = [vote(1, "y", {}, [winnerOf(m1), loserOf(m2), loserOf(m3)])];
+  assert.equal(find(computeAwards(recap, oneInThree), "tastemaker"), undefined);
+});
+
 // ---- gating, order, no shaming ----------------------------------------------------------
 
 test("format gating: standard-only and head-to-head-only awards never cross over", () => {
@@ -502,4 +545,42 @@ test("buildSeasonRecap fills in awards, and the ballots never appear in the payl
   assert.ok(!recap.awards.some((a) => a.id === "crowd-divider"), "nobody was anti-voted");
   const json = JSON.stringify(recap);
   assert.ok(!json.includes("picked") && !json.includes("allocations"), "per-voter detail stays on the server");
+});
+
+test("buildSeasonRecap: a player who left mid-season keeps stats awards but not Champion or Perfect Attendance", () => {
+  // c played and voted in both rounds and has the biggest standing row, then left.
+  const league: League = {
+    id: "lg", name: "L", ownerId: "a", musicProvider: "mock", format: "standard",
+    settings: DEFAULT_LEAGUE_SETTINGS, memberIds: ["a", "b"],
+    inviteCode: "X", visibility: "private", roundCount: 2, progression: "manual",
+  };
+  const round = (index: number): Round => ({ id: `r${index}`, leagueId: "lg", index, theme: `T${index}`, status: "revealed" });
+  const sub = (id: string, roundId: string, userId: string): Submission => ({ id, roundId, userId, track });
+  const ballot = (roundId: string, voterId: string, allocations: Record<string, number>) => ({ roundId, voterId, allocations, castAt: "2026-01-01T00:00:00.000Z" });
+  const recap = buildSeasonRecap({
+    league,
+    rounds: [1, 2].map((i) => ({
+      round: round(i),
+      submissions: [sub(`a${i}`, `r${i}`, "a"), sub(`b${i}`, `r${i}`, "b"), sub(`c${i}`, `r${i}`, "c")],
+      ballots: [
+        ballot(`r${i}`, "a", { [`c${i}`]: 5 }),
+        ballot(`r${i}`, "b", { [`c${i}`]: 4, [`a${i}`]: 1 }),
+        ballot(`r${i}`, "c", { [`a${i}`]: 3, [`b${i}`]: 2 }),
+      ],
+    })),
+    standings: [
+      { userId: "c", points: 18, wins: 0, losses: 0, draws: 0 },
+      { userId: "a", points: 8, wins: 0, losses: 0, draws: 0 },
+      { userId: "b", points: 4, wins: 0, losses: 0, draws: 0 },
+    ],
+    names: { a: "Ann", b: "Ben", c: "Cy" },
+  });
+  const c = recap.members.find((m) => m.id === "c")!;
+  assert.equal(c.departed, true);
+  assert.equal(c.standing, undefined, "a departed player is off the final board");
+  assert.deepEqual(winnerIds(recap.awards, "champion"), ["a"]);
+  assert.deepEqual(winnerIds(recap.awards, "perfect-attendance"), ["a", "b"]);
+  // c's songs topped both rounds, so the stats awards are still theirs.
+  assert.deepEqual(winnerIds(recap.awards, "round-crusher"), ["c"]);
+  assert.deepEqual(winnerIds(recap.awards, "song-of-the-season"), ["c"]);
 });
