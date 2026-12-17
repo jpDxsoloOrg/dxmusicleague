@@ -44,8 +44,8 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     title: "Climb the leaderboard",
-    body: "At the reveal, everyone sees who submitted what and how it did. Points leagues add up points; Head-to-Head leagues keep a win–loss record. Top of the table at the end wins.",
-    hint: "That's it. Join a league and play your first round!",
+    body: "At the reveal, everyone sees who submitted what and how it did. Points leagues add up points; Head-to-Head leagues keep a win–loss record. Top of the table at the end wins. When a league finishes, open its season recap for the highlights and awards.",
+    hint: "More in Help → Season recap & awards. That's it. Join a league and play your first round!",
   },
 ];
 
