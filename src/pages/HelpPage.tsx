@@ -48,6 +48,7 @@ const TOC: { group: string; items: { id: string; label: string }[] }[] = [
     items: [
       { id: "leaderboard", label: "Leaderboards" },
       { id: "profile", label: "Your profile" },
+      { id: "recap", label: "Season recap & awards" },
     ],
   },
   {
@@ -546,6 +547,87 @@ export function HelpPage() {
               each league you belong to. Head-to-head leagues score no points, so for
               those it shows your record instead.
             </p>
+          </Section>
+
+          <Section id="recap" title="Season recap & awards">
+            <p>
+              When the last round of a league is revealed, the league is finished and
+              its <strong>season recap</strong> opens: a look back at the whole season,
+              with a set of fun <strong>awards</strong>. Find it from the league page's
+              wrap-up banner (<strong>See the season recap →</strong>), or go straight
+              to <code>/leagues/:id/recap</code>. Before the league finishes, the recap
+              page just tells you it unlocks when the season ends.
+            </p>
+            <h3>The awards</h3>
+            <dl className="help-defs">
+              <dt>🏆 Champion · both formats</dt>
+              <dd>
+                Top of the final standings. Points leagues need at least 1 point;
+                head-to-head leagues need at least 1 win. Players level on points (or on
+                wins and losses) share it.
+              </dd>
+              <dt>💬 Chatterbox · both formats</dt>
+              <dd>Left the most comments on other people's songs (at least 1).</dd>
+              <dt>🔥 Conversation Starter · both formats</dt>
+              <dd>Got the most comments on their songs (at least 1).</dd>
+              <dt>🎯 Song of the Season · both formats</dt>
+              <dd>
+                Points: the song with the highest net score in a single round (at least
+                1 point). Head-to-head: the winning song with the most votes in its
+                matchup.
+              </dd>
+              <dt>👑 Round Crusher · both formats</dt>
+              <dd>
+                Points: came first in the most rounds (songs level on top of a round
+                both count as first). Head-to-head: won the most matchups, and a
+                walkover doesn't count. Needs at least 2.
+              </dd>
+              <dt>📅 Perfect Attendance · both formats</dt>
+              <dd>
+                Submitted a song and voted in every round of the season. The season
+                needs at least 2 rounds, and you have to still be in the league.
+              </dd>
+              <dt>🔮 Tastemaker · both formats</dt>
+              <dd>
+                Whose votes agreed most with how the rounds turned out. Points: the share
+                of songs you gave points to that finished in their round's top 3.
+                Head-to-head: the share of decided matchups (draws don't count) where you
+                picked the winner. Needs at least 3 of those votes and at least 2 in 3
+                of them right.
+              </dd>
+              <dt>📈 Steady Hand · Points only</dt>
+              <dd>
+                The best average finish in the rounds you had a song in. You need songs
+                in at least half the rounds, and at least 2. With more than one song in
+                a round, your best finish counts.
+              </dd>
+              <dt>🤝 Spreads the Love · Points only</dt>
+              <dd>Gave points to the most different songs over the season (at least 2).</dd>
+              <dt>🌶️ Crowd Divider · Points only, with anti-votes on</dt>
+              <dd>
+                Their songs got the most anti-votes (at least 1). Only in leagues that
+                have anti-votes switched on in <a href="#settings">settings</a>.
+              </dd>
+              <dt>⚔️ Biggest Blowout · Head-to-head only</dt>
+              <dd>Won a matchup by the widest margin, at least 2 votes. Walkovers don't count.</dd>
+              <dt>😅 Closest Call · Head-to-head only</dt>
+              <dd>
+                The tightest matchup: a draw or a 1-vote finish. Both players in it share
+                the award. Walkovers don't count.
+              </dd>
+            </dl>
+            <h3>How awards are given</h3>
+            <ul className="help-list">
+              <li><strong>Ties share the award.</strong> Everyone level on the top score wins it; there's no tie-break.</li>
+              <li><strong>Every award has a threshold.</strong> If nobody reaches it, that award simply isn't shown.</li>
+              <li><strong>All awards are positive.</strong> There's no “worst song” and no last place.</li>
+              <li>
+                <strong>Players who left</strong> keep the stats awards they earned before
+                leaving, but they can't be Champion (the final standings list current
+                members only) and can never win Perfect Attendance.
+              </li>
+              <li><strong>Awards never change</strong> once the league has finished.</li>
+            </ul>
           </Section>
 
           <Section id="owner-rounds" title="Manage the rounds (owners)">
