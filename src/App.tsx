@@ -6,7 +6,8 @@ import { RoundOverviewPage } from "./pages/RoundOverviewPage";
 import { SubmitSongPage } from "./pages/SubmitSongPage";
 import { VotePage } from "./pages/VotePage";
 import { RevealPage } from "./pages/RevealPage";
-import { RoundsPage } from "./pages/RoundsPage";
+import { SeasonRecapPage } from "./pages/SeasonRecapPage";
+import { RoundsPage }from "./pages/RoundsPage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { HelpPage } from "./pages/HelpPage";
@@ -62,7 +63,8 @@ export default function App() {
               <Route path="/leagues/:leagueId/submit" element={<SubmitSongPage />} />
               <Route path="/leagues/:leagueId/vote" element={<VotePage />} />
               <Route path="/leagues/:leagueId/reveal" element={<RevealPage />} />
-              <Route path="/leagues/:leagueId/settings" element={<LeagueSettingsPage />} />
+              <Route path="/leagues/:leagueId/recap" element={<SeasonRecapPage />} />
+              <Route path="/leagues/:leagueId/settings"element={<LeagueSettingsPage />} />
               <Route path="/leagues/new" element={<CreateLeaguePage />} />
               <Route path="/leagues/join" element={<JoinLeaguePage />} />
               <Route path="/leagues/:leagueId/preview" element={<PreviewLeaguePage />} />
