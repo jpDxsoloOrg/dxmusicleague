@@ -393,15 +393,28 @@ export function RoundOverviewPage() {
           <section className="activity">
             <h3>Recent Activity</h3>
             <ul>
-              {activity.map((a) => (
-                <li key={a.id}>
-                  <Avatar name={a.user.displayName} size={32} />
-                  <span className="activity-text">
-                    <strong>{a.user.displayName}</strong> {a.text}
-                  </span>
-                  <span className="activity-time">{a.timeAgo}</span>
-                </li>
-              ))}
+              {activity.map((a) =>
+                a.kind === "recap" || !a.user ? (
+                  <li key={a.id} className="activity-recap">
+                    <span className="activity-text">
+                      <strong>{a.text}</strong>
+                    </span>
+                    {a.href && (
+                      <Link to={a.href} className="activity-time">
+                        View recap →
+                      </Link>
+                    )}
+                  </li>
+                ) : (
+                  <li key={a.id}>
+                    <Avatar name={a.user.displayName} size={32} />
+                    <span className="activity-text">
+                      <strong>{a.user.displayName}</strong> {a.text}
+                    </span>
+                    <span className="activity-time">{a.timeAgo}</span>
+                  </li>
+                ),
+              )}
               {activity.length === 0 && <li className="muted">No activity yet.</li>}
             </ul>
           </section>

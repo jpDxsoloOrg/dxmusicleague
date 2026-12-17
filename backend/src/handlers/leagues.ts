@@ -11,6 +11,7 @@ import { sortStandings } from "../domain/standings.ts";
 import { SEASON_LOCKED_MESSAGE, seasonJoinRefusal, seasonLocked } from "../domain/freeze.ts";
 import type { RandomInt } from "../domain/freeze.ts";
 import { ballotAuthorVisible, memberSongCount, membersWithAllSongs, membersWithBallot, membersWithSong, votingPanelNames } from "../domain/matchups.ts";
+import { recapFeedItem } from "../domain/recap.ts";
 import type { Repository, UserDirectory } from "../data/repository.ts";
 import { autoAdvanceRound } from "./progression.ts";
 import { loadVotingTurnout } from "./matchups.ts";
@@ -80,12 +81,16 @@ interface RoundParticipation {
  *  on read from submission/ballot timestamps (no event log). Names only.
  *  Head-to-head voting: other members' ballots show only once the who-voted
  *  panel names them as done — none while it withholds names (HTH-08,
- *  BUG-06, `ballotAuthorVisible`). */
+ *  BUG-06, `ballotAuthorVisible`). A finished league also gets one
+ *  `kind: "recap"` row on top — no author, no time, just a link to the
+ *  season recap (domain/recap.ts `recapFeedItem`, REC-04). */
 interface ActivityItem {
   id: string;
-  user: UserView;
+  kind?: "recap";
+  user?: UserView;
   text: string;
   timeAgo: string;
+  href?: string;
 }
 
 interface LeagueDetail {
@@ -638,6 +643,10 @@ export async function getLeagueDetail(deps: Deps, caller: string, leagueId: stri
     }
   }
 
+  // After autoAdvanceRound so a reveal that just cascaded counts immediately.
+  const finished = isLeagueFinished(league, rounds);
+  if (finished) activity.unshift(recapFeedItem(league.id));
+
   const view = await withRematchLink(deps, toLeagueView(league), caller);
   return {
     league: isMember ? view : { ...view, inviteCode: "" },
@@ -649,8 +658,7 @@ export async function getLeagueDetail(deps: Deps, caller: string, leagueId: stri
     submissionProgress,
     votingProgress,
     activity,
-    // After autoAdvanceRound so a reveal that just cascaded counts immediately.
-    finished: isLeagueFinished(league, rounds),
+    finished,
   };
 }
 

@@ -189,6 +189,8 @@
 .activity-text strong { color: var(--text); }
 .activity-time { margin-left: auto; font-size: 12px; color: var(--text-dim); }
 .activity li.muted { color: var(--text-dim); justify-content: center; }
+.activity li.activity-recap { border-color: var(--magenta); }
+.activity li.activity-recap a { color: var(--magenta); font-weight: 600; }
 
 /* standings sidebar */
 .standings {

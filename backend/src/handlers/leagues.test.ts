@@ -339,7 +339,7 @@ test("activity feed derives from submissions + ballots, newest first, no track d
 
   const detail = await getLeagueDetail(deps, "u-owner", "lg");
   assert.deepEqual(
-    detail.activity.map((a) => `${a.user.id}: ${a.text}`),
+    detail.activity.map((a) => `${a.user?.id}: ${a.text}`),
     ["u-owner: cast their votes", "u-me: submitted a song"], // ballot is newer
   );
   assert.equal(JSON.stringify(detail.activity).includes("Secret Song"), false);
@@ -444,6 +444,51 @@ test("a league with rounds left to play is not finished and still browsable", as
   assert.equal(detail.finished, false);
   assert.deepEqual((await listBrowseLeagues(deps, "u-stranger")).map((b) => b.id), ["mid"]);
 });
+
+// ---- REC-04: the feed's "season recap is ready" row ----
+
+for (const format of ["standard", "headToHead"] as const) {
+  test(`${format}: a finished league's feed starts with one recap row linking to its recap`, async () => {
+    const deps = await depsWith(
+      [league({ id: "fin", name: "Fin", visibility: "private", format, roundCount: 2, memberIds: ["u-owner", "u-2"] })],
+      [
+        { id: "fin~1", leagueId: "fin", index: 1, theme: "One", status: "revealed" },
+        { id: "fin~2", leagueId: "fin", index: 2, theme: "Two", status: "revealed" },
+      ],
+    );
+    await deps.repo.putSubmission({
+      id: "s1", roundId: "fin~2", userId: "u-2", submittedAt: new Date().toISOString(),
+      track: { id: "t1", provider: "spotify", providerTrackId: "sp1", title: "Song", artists: ["Artist"] },
+    });
+
+    const detail = await getLeagueDetail(deps, "u-owner", "fin");
+    assert.equal(detail.finished, true);
+    const recaps = detail.activity.filter((a) => a.kind === "recap");
+    assert.equal(recaps.length, 1, "exactly one recap row");
+    assert.deepEqual(detail.activity[0], {
+      id: "recap",
+      kind: "recap",
+      text: "🎉 Season recap is ready",
+      timeAgo: "",
+      href: "/leagues/fin/recap",
+    });
+    // The round's own rows are kept, unchanged, below it.
+    assert.deepEqual(detail.activity.slice(1).map((a) => [a.user?.id, a.text]), [["u-2", "submitted a song"]]);
+    // A second read builds the feed afresh: still one recap row.
+    const again = await getLeagueDetail(deps, "u-owner", "fin");
+    assert.equal(again.activity.filter((a) => a.kind === "recap").length, 1);
+  });
+
+  test(`${format}: a league with rounds left has no recap row`, async () => {
+    const deps = await depsWith(
+      [league({ id: "mid", name: "Mid", visibility: "private", format, roundCount: 2, memberIds: ["u-owner", "u-2"] })],
+      [{ id: "mid~1", leagueId: "mid", index: 1, theme: "One", status: "revealed" }],
+    );
+    const detail = await getLeagueDetail(deps, "u-owner", "mid");
+    assert.equal(detail.finished, false);
+    assert.equal(detail.activity.some((a) => a.kind === "recap"), false);
+  });
+}
 
 test("rematch clones a finished league: same players + settings, fresh standings at 0", async () => {
   const deps = await depsWith(
@@ -1512,7 +1557,7 @@ async function votingPanelAs(f: Duel, viewer: string) {
 /** Whose "cast their votes" entries `viewer`'s activity feed shows (sorted). */
 async function ballotFeedAs(f: Duel, viewer: string): Promise<string[]> {
   const { activity } = await getLeagueDetail(f.deps, viewer, f.leagueId);
-  return activity.filter((a) => a.text === "cast their votes").map((a) => a.user.id).sort();
+  return activity.filter((a) => a.text === "cast their votes").map((a) => a.user?.id ?? "").sort();
 }
 
 test("H2H voting progress: completion % and the who-voted counts include only members with a matchup to pick in; with one contest the panel and the activity feed name nobody's ballot but the viewer's (no walkover song attributable, even from one snapshot); a comments-only ballot isn't a vote; every ballot shows once revealed", async () => {
@@ -1556,7 +1601,7 @@ test("H2H voting progress: completion % and the who-voted counts include only me
   // submissions feed, attribute the walkover song. Nobody else sees it.
   for (const viewer of [...DUELISTS, "u-luna"]) {
     const detail = await getLeagueDetail(f.deps, viewer, f.leagueId);
-    const seen = detail.activity.filter((a) => a.text === "cast their votes").map((a) => a.user.id);
+    const seen = detail.activity.filter((a) => a.text === "cast their votes").map((a) => a.user?.id);
     assert.deepEqual(seen, [contest.a.userId, voters[0]!].filter((id) => id === viewer), viewer);
     if (viewer !== voters[0]) assert.ok(!JSON.stringify(detail.votingProgress).includes(voters[0]!), viewer);
   }
